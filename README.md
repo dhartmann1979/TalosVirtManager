@@ -2,6 +2,10 @@
 
 Weboberfläche für [Talos Linux](https://www.talos.dev/): virtuelle Maschinen (KubeVirt), Container, Nodes, Speicher und Netzwerk an einer Stelle, auf Deutsch und ohne YAML.
 
+![Übersicht von TalosVirtManager](docs/bilder/uebersicht.png)
+
+**[Zum Handbuch](docs/HANDBUCH.md)** mit Bildern und Schritt-für-Schritt-Anleitungen.
+
 ## Installieren
 
 Auf deinem Rechner ausführen, nicht auf dem Node (Talos hat keine Shell):

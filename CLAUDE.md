@@ -14,6 +14,7 @@ Weboberfläche für Talos Linux mit KubeVirt. Node.js ohne Framework, Oberfläch
 - Neue API-Aufrufe brauchen das passende Recht in `deploy/install.yaml`. `test/api.test.js` läuft mit genau diesen Rechten. Rechte so klein wie möglich, Secrets nie clusterweit lesbar.
 - HTML nur über die Vorlage `h` in `web/js/ui.js` erzeugen, sie maskiert alle Werte.
 - `talosctl` ohne Shell aufrufen, Eingaben vorher prüfen. Niemals Nutzereingaben mit führendem `@` oder `-` durchreichen.
+- Ändert sich etwas in der Bedienung, `docs/HANDBUCH.md` anpassen und die Bilder neu erzeugen: `npm run demo`, dann `python3 tools/bilder.py`. Bilder zeigen nur Demodaten.
 - Neue Funktionen auch in `web/js/demo.js` nachstellen, sonst bricht die Vorschau.
 
 ## Aufbau

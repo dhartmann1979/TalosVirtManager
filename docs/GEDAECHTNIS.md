@@ -2,6 +2,10 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Handbuch (30.12.2026)
+
+Auf Wunsch des Nutzers im Repo: `docs/HANDBUCH.md` mit Bildern in `docs/bilder/`. Die Bilder entstehen automatisch aus der Demo (`tools/bilder.py`), samt nummerierter Marken. Die Reihenfolge der Marken im Skript muss zu den nummerierten Listen im Handbuch passen. Reine Doku-Änderungen lösen keinen Image-Bau aus.
+
 ## Abhängigkeiten und Härtung (30.12.2026, Version 0.5.0)
 
 Auftrag des Nutzers: Abhängigkeiten mitinstallieren, alles hübsch, professionell, sicher, fehlerfrei und schnell.

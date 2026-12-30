@@ -1,0 +1,421 @@
+# Handbuch TalosVirtManager
+
+Stand: Version 0.5.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+
+> **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades und das Ausbauen von Laufwerken zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
+
+**Inhalt**
+
+1. [Schnellstart](#1-schnellstart)
+2. [Installieren](#2-installieren)
+3. [Anmelden](#3-anmelden)
+4. [Einrichtung prüfen](#4-einrichtung-prüfen)
+5. [Übersicht](#5-übersicht)
+6. [Virtuelle Maschinen](#6-virtuelle-maschinen)
+7. [Konsole](#7-konsole)
+8. [Apps](#8-apps)
+9. [Nodes](#9-nodes)
+10. [Speicher und Laufwerke](#10-speicher-und-laufwerke)
+11. [Netzwerk](#11-netzwerk)
+12. [Sicherheit](#12-sicherheit)
+13. [Aktualisieren und entfernen](#13-aktualisieren-und-entfernen)
+14. [Hilfe bei Problemen](#14-hilfe-bei-problemen)
+15. [Begriffe](#15-begriffe)
+
+---
+
+## 1. Schnellstart
+
+1. Auf deinem Rechner installieren:
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main/install.sh | bash
+   ```
+
+2. Die angezeigte Adresse öffnen (`https://NODE-IP:30443`) und die Zertifikatswarnung des Browsers bestätigen.
+3. Mit dem angezeigten Passwort anmelden und es unter **Einrichtung** ändern.
+4. Unter **Einrichtung** prüfen, ob alles auf „Bereit“ steht. Steht dort **Nodes vorbereiten**, klicke darauf.
+5. Unter **VMs** auf **Neue VM** klicken, Namen und Passwort eingeben, **VM anlegen**.
+
+Die VM lädt ihr Betriebssystem und startet von selbst. Ein Klick auf ihre Kachel öffnet die Konsole.
+
+## 2. Installieren
+
+### Was du brauchst
+
+| Was | Wofür |
+|---|---|
+| Einen laufenden Talos-Cluster mit Internetzugang | Der Cluster lädt Programme und Betriebssysteme herunter |
+| `kubectl` mit Administratorrechten auf deinem Rechner | Installation |
+| `talosctl`, eingerichtet für deine Steuerungs-Nodes | Freigabe der Talos-API. Ohne sie fehlen Node- und Laufwerksverwaltung, und Longhorn wird nicht installiert |
+| Intel VT-x oder AMD-V im BIOS aktiviert | VMs |
+
+Unter Windows führst du den Befehl in WSL oder Git Bash aus. Auf dem Node selbst geht es nicht, Talos hat keine Shell.
+
+### Ablauf
+
+Der Installer zeigt zuerst, was er tun wird, und fragt nach. Vorhandenes bleibt in seiner Version. Braucht Longhorn noch Systemerweiterungen, fragt er ein zweites Mal: Dabei startet **jeder Node nacheinander einmal neu**. Bei „Nein“ holst du das später unter **Einrichtung** nach.
+
+### Optionen
+
+An den Befehl anhängen, zum Beispiel `… | bash -s -- --yes --no-metrics`:
+
+| Option | Wirkung |
+|---|---|
+| `--yes` | Ohne Rückfrage installieren. Nodes werden dabei nicht neu gestartet |
+| `--restart-nodes` | Nodes für Longhorn nacheinander vorbereiten und neu starten |
+| `--no-kubevirt` | KubeVirt und CDI nicht installieren |
+| `--no-storage` | Longhorn und Snapshots nicht installieren |
+| `--no-metrics` | Messwerte nicht installieren |
+| `--no-talos-api` | Talos-API nicht freischalten |
+| `--uninstall` | TalosVirtManager entfernen |
+
+## 3. Anmelden
+
+![Anmeldeseite mit Passwortfeld](bilder/anmeldung.png)
+
+Es gibt ein Administratorkonto, deshalb fragt die Seite nur nach dem Passwort. Der Browser warnt beim ersten Aufruf, weil das Zertifikat selbst erstellt ist. Ein eigenes hinterlegst du wie unter [Sicherheit](#12-sicherheit) beschrieben.
+
+Eine Anmeldung gilt zwölf Stunden. Nach zehn falschen Versuchen ist eine Minute Pause.
+
+**Passwort nicht zur Hand?** Das bei der Installation erzeugte Passwort liest du so aus. Hast du es schon geändert, hilft [Passwort vergessen](#passwort-vergessen).
+
+```bash
+kubectl -n talos-virt-manager get secret talosvirtmanager-admin -o jsonpath='{.data.password}' | base64 -d
+```
+
+## 4. Einrichtung prüfen
+
+![Seite Einrichtung mit der Liste aller Voraussetzungen](bilder/einrichtung.png)
+
+Diese Seite zeigt, ob dem Cluster etwas fehlt. **Bereit** heißt: nichts zu tun. **Fehlt** ist nötig, **Optional** schaltet Zusatzfunktionen frei. Fehlt etwas, steht direkt darunter der passende Befehl oder ein Knopf.
+
+| Eintrag | Bedeutung |
+|---|---|
+| KubeVirt, CDI | Betrieb von VMs und Laden von Betriebssystemen |
+| Hardware-Virtualisierung | Mindestens ein Node kann VMs ausführen. Fehlt sie, schalte VT-x oder AMD-V im BIOS ein. Läuft Talos selbst in einer VM, brauchst du verschachtelte Virtualisierung |
+| Speicherklasse | Festplatten für VMs und Apps |
+| Talos-API | Nodes neu starten, aktualisieren und Laufwerke verwalten |
+| Zwischenablage in der Konsole | Text zwischen dir und einer VM kopieren |
+| Nodes vorbereitet | Alle Nodes haben, was Longhorn und Messwerte brauchen |
+| Snapshots | VMs sichern und zurücksetzen |
+| Messwerte | Echte Auslastung statt reservierter Mengen |
+
+**Nodes vorbereiten** arbeitet einen Node nach dem anderen ab und hält an, sobald etwas schiefgeht. Mit **Anhalten** stoppst du selbst, ein bereits laufender Node wird noch fertig.
+
+## 5. Übersicht
+
+![Übersicht mit nummerierten Bereichen](bilder/uebersicht.png)
+
+1. **Neue Laufwerke.** Ein Hinweis erscheint, sobald eine Platte nachgesteckt wurde. Mit dem Kreuz blendest du ihn aus.
+2. **Zustand in einem Satz.** Hier siehst du, ob etwas deine Aufmerksamkeit braucht.
+3. **Kennzahlen.** Auslastung aller Nodes, laufende VMs und Apps ohne Störung.
+4. **Was läuft wo.** Jeder Balken ist ein Node, seine Länge steht für den Arbeitsspeicher. Blau sind VMs, Grün Apps, Grau das System, der Rest ist frei. Ein Klick auf einen Block öffnet die Details.
+5. **Braucht Aufmerksamkeit.** Alle Störungen mit Ursache und direktem Weg dorthin.
+6. **Letzte Warnungen.** Meldungen aus dem Cluster, die neuesten zuerst.
+
+Laufen gerade Arbeiten an Nodes, erscheint zusätzlich **Laufende Arbeiten** mit dem Knopf **Verlauf**.
+
+Auf dem Handy liegt das Menü unten:
+
+<img src="bilder/handy.png" alt="VM-Kacheln auf dem Handy mit Menü am unteren Rand" width="300">
+
+## 6. Virtuelle Maschinen
+
+![Seite Virtuelle Maschinen mit nummerierten Bedienelementen](bilder/vms.png)
+
+1. **Suchen** nach Name, System, Node, Adresse oder Status.
+2. **Kacheln oder Liste.** Dein Browser merkt sich die Wahl.
+3. **Neue VM** anlegen.
+4. **Vorschau des Bildschirms.** Ein Klick öffnet die Konsole.
+5. **Name.** Ein Klick öffnet die Details.
+6. **Ausgeschaltete VM.** Ein Klick auf die graue Fläche schaltet sie ein.
+
+### Eine VM anlegen
+
+<img src="bilder/vm-neu.png" alt="Formular Neue VM" width="560">
+
+1. **Name und Bereich** eingeben. Der Bereich ordnet zusammen, was zusammengehört. Neue Bereiche entstehen von selbst.
+2. **Betriebssystem** wählen:
+   - *Ubuntu, Debian, AlmaLinux*: werden geladen und sind sofort startklar.
+   - *Windows* und *Andere ISO*: Adresse der ISO-Datei angeben und das System in der Konsole selbst installieren. Die Windows-Lizenz brauchst du selbst.
+   - *Eigenes Abbild*: Adresse einer qcow2-, img- oder raw-Datei.
+3. **Größe** wählen oder unter *Eigene* selbst festlegen.
+4. **Zugang** festlegen: ein Passwort, einen öffentlichen SSH-Schlüssel oder beides.
+5. **Grafische Oberfläche** (nur Ubuntu und Debian): *Xfce* ist schlank, *GNOME* braucht mehr Speicher. Die Installation läuft beim ersten Start und dauert je nach Leitung 10 bis 30 Minuten, danach startet die VM einmal neu. Ein Passwort und 25 GB Festplatte sind Pflicht.
+6. **VM anlegen** klicken.
+
+Unter **Weitere Einstellungen**:
+
+| Einstellung | Wann du sie brauchst |
+|---|---|
+| Zwischenablage mit der Konsole abgleichen | Für VMs mit grafischer Oberfläche |
+| Tastatur | Belegung in der VM, voreingestellt ist Deutsch |
+| Speicherklasse | Nur, wenn es mehrere gibt |
+| Auf mehreren Nodes gleichzeitig nutzbar | Damit die VM im laufenden Betrieb umziehen kann |
+| Nach dem Anlegen starten | Abschalten, wenn die VM zunächst aus bleiben soll |
+
+### Eine VM verwalten
+
+<img src="bilder/vm-details.png" alt="Details einer VM mit nummerierten Knöpfen" width="560">
+
+1. **Steuern.** *Herunterfahren* beendet das System sauber und schaltet nach drei Minuten ohne Reaktion aus. *Pausieren* friert die VM ein.
+2. **Eckdaten.** System, Größe, Node und Adresse.
+3. **Größe ändern.** Kerne und Arbeitsspeicher. Gilt nach dem nächsten Neustart über die App.
+4. **Auf anderen Node umziehen**, ohne die VM auszuschalten. Ist der Knopf grau, ist eine Festplatte nur von einem Node aus nutzbar.
+5. **Snapshot anlegen.** Hält den Stand der Festplatten fest, zum Beispiel vor einem Update. Zum **Zurücksetzen** muss die VM ausgeschaltet sein. Alles seit dem Snapshot geht dabei verloren.
+6. **VM löschen.** Löscht auch die Festplatten. Ist die VM ausgeschaltet, kannst du sie mit **Festplatten behalten** retten. Zur Sicherheit tippst du den Namen ein.
+
+> Ein Snapshot ersetzt keine Sicherung: Er liegt auf demselben Speicher wie die VM.
+
+## 7. Konsole
+
+![Konsole einer VM mit nummerierter Werkzeugleiste](bilder/konsole.png)
+
+1. **Reiter.** Jede geöffnete VM hat einen eigenen.
+2. **Bild oder Text.** *Bild* zeigt den Bildschirm. *Text* ist eine Textkonsole mit Suche und langem Verlauf, ideal für Linux-Server. Windows nutzt sie normalerweise nicht.
+3. **Strg+Alt+Entf** senden. Weitere Kombinationen stehen unter **Tasten**, etwa Windows-Taste oder Alt+Tab.
+4. **Text eintippen**, siehe unten.
+5. **Zwischenablage** abgleichen, siehe unten.
+6. **Rückblick** auf frühere Bilder.
+7. **VM steuern:** neu starten, herunterfahren, ausschalten, Snapshot.
+8. **Foto** des Bildschirms kopieren oder speichern.
+9. **Einpassen oder Originalgröße.**
+10. **Vollbild.** In Chrome und Edge gehen dann auch Tasten wie Alt+Tab an die VM. Zurück geht es mit langem Druck auf Esc.
+11. **Zurück zur Übersicht.** Die Konsolen laufen weiter und warten unten rechts.
+
+Startet die VM neu oder zieht sie um, verbindet sich die Konsole von selbst wieder. Ist sie schon woanders geöffnet, fragt sie, bevor sie übernimmt. Der Knopf ganz rechts öffnet die Konsole in einem eigenen Fenster.
+
+### Text eintippen
+
+<img src="bilder/konsole-eintippen.png" alt="Dialog Text eintippen" width="560">
+
+Für Stellen, an denen Einfügen nicht geht, zum Beispiel beim Anmelden. Die App drückt die passenden Tasten für dich.
+
+- **Tastatur in der VM** muss zur Einstellung in der VM passen, sonst werden Sonderzeichen vertauscht.
+- **Verdeckt eingeben** verbirgt ein Passwort auf deinem Bildschirm.
+- Fehlen Zeichen, wähle bei **Tempo** „Vorsichtig“.
+
+### Mehrere VMs und Zwischenablage
+
+![Zwei Konsolen nebeneinander, bei einer ist das Menü Zwischenablage geöffnet](bilder/konsole-nebeneinander.png)
+
+Mit **Nebeneinander** siehst du alle geöffneten Konsolen gleichzeitig. Tastatureingaben gehen an die blau umrandete.
+
+**Zwischenablage einrichten:**
+
+1. In der Konsole auf **Zwischenablage**, dann **Einrichten** klicken.
+2. Die VM über die App neu starten. Ein Neustart aus der VM heraus genügt nicht.
+3. In der VM einmalig das Hilfsprogramm installieren. VMs, die du mit grafischer Oberfläche angelegt hast, haben es schon.
+
+   | System | Programm |
+   |---|---|
+   | Debian, Ubuntu | `sudo apt install spice-vdagent` |
+   | Fedora | `sudo dnf install spice-vdagent` |
+   | Windows | „spice-guest-tools“ von [spice-space.org](https://www.spice-space.org/download.html) |
+
+4. In der VM neu anmelden.
+
+Danach klappen Strg+C und Strg+V in beide Richtungen, allerdings nur mit Text. Beim ersten Mal fragt der Browser um Erlaubnis. Verweigert er sie, nimm **Zwischenablage → Text senden**.
+
+### Rückblick
+
+![Rückblick mit Zeitleiste am unteren Rand](bilder/konsole-rueckblick.png)
+
+1. **Zeitleiste** zu früheren Bildern ziehen, etwa zu einer Fehlermeldung beim Start.
+2. **Bild speichern** legt das gezeigte Bild auf deinem Rechner ab.
+3. **Zurück zu live** zeigt wieder den aktuellen Bildschirm.
+
+Die App hält höchstens 240 Bilder fest, nur im Browser und nur, solange die Konsole geöffnet ist.
+
+## 8. Apps
+
+![Liste der Apps, eine davon mit Fehler](bilder/apps.png)
+
+Eine App ist ein Container-Programm. Die Spalte **Erreichbar über** zeigt die Adresse. Bei einer Störung steht die Ursache direkt im Status, hier lässt sich ein Image nicht laden. Systemdienste sind ausgeblendet, das Kästchen unter der Liste zeigt sie an.
+
+### Eine App starten
+
+<img src="bilder/app-neu.png" alt="Formular Neue App" width="560">
+
+1. **Name** und **Container-Image** eingeben, zum Beispiel `nginx:1.29`.
+2. **Erreichbarkeit** wählen:
+
+   | Auswahl | Wer die App erreicht |
+   |---|---|
+   | Nur im Cluster | Nur andere Apps |
+   | Im Netzwerk | Dein Netzwerk, über einen Port auf jedem Node |
+   | Eigene Adresse | Dein Netzwerk, über eine eigene IP. Braucht einen Load Balancer im Cluster |
+   | Gar nicht | Niemand |
+
+3. **Port der App** eintragen, meist steht er in der Anleitung des Images.
+4. Bei Bedarf **Dauerhafter Speicher** und **Umgebungsvariablen** aufklappen.
+5. **App starten** klicken.
+
+Ohne dauerhaften Speicher gehen Daten beim nächsten Neustart der App verloren.
+
+In den Details kannst du die App **neu starten**, die **Version ändern**, **skalieren** (0 hält sie an) und je Instanz das **Protokoll** lesen. Beim Löschen bleiben Volumes und Freigaben erhalten.
+
+## 9. Nodes
+
+![Karten der Nodes mit Auslastung](bilder/nodes.png)
+
+Jede Karte ist ein Server im Cluster. *Steuerung* verwaltet den Cluster, *Arbeit* führt nur VMs und Apps aus. Ein Klick öffnet die Details.
+
+<img src="bilder/node-details.png" alt="Details eines Nodes mit nummerierten Knöpfen" width="560">
+
+1. **Sperren.** Der Node nimmt nichts Neues mehr an, Laufendes bleibt.
+2. **Räumen.** Verschiebt alles auf andere Nodes. VMs ziehen um, wenn ihr Speicher das erlaubt, sonst werden sie beendet.
+3. **Neu starten.** Räumt den Node, startet ihn neu und gibt ihn wieder frei.
+4. **Talos aktualisieren**, siehe unten.
+5. **Dienste** und **Systemprotokoll** helfen bei der Fehlersuche.
+6. **Konfiguration ändern.** Für Fortgeschrittene: Gib nur die geänderten Felder an. Die App prüft zuerst und übernimmt erst nach einem zweiten Klick.
+
+**Herunterfahren** räumt den Node und schaltet ihn aus. Einschalten geht danach nur vor Ort oder über die Fernwartung des Servers.
+
+Bei nur einem Node entfällt das Räumen, dann sind auch alle VMs und diese Oberfläche für einige Minuten weg.
+
+### Talos aktualisieren
+
+<img src="bilder/node-upgrade.png" alt="Dialog Talos aktualisieren" width="560">
+
+1. **Zielversion** eingeben, höchstens eine Nebenversion weiter, also von 1.14 auf 1.15.
+2. **Upgrade starten** und den Fortschritt unter **Laufende Arbeiten** verfolgen.
+3. Erst wenn der Node wieder „Bereit“ ist, mit dem nächsten weitermachen.
+
+Systemerweiterungen bleiben erhalten. Bei Talos vor 1.14 brauchst du zusätzlich das vollständige Installer-Image. Die App lässt immer nur einen Steuerungs-Node gleichzeitig ausfallen.
+
+## 10. Speicher und Laufwerke
+
+![Laufwerke je Node, nummeriert](bilder/laufwerke.png)
+
+1. **Freier Platz** in Longhorn über alle Nodes.
+2. **Systemplatte.** Hier liegt Talos, sie ist geschützt.
+3. **Genutzte Platte** mit Füllstand.
+4. **Neue, leere Platte.** Kann sofort eingebunden werden.
+5. **Platte mit Daten.** Wird erst nach deiner Bestätigung gelöscht.
+
+Darunter stehen die **Volumes**, also die Festplatten deiner VMs und Apps. Sie entstehen meist von selbst. Unter **Neues Volume** legst du sie einzeln an, in den Details kannst du sie vergrößern, aber nicht verkleinern.
+
+### Eine Platte nachstecken
+
+<img src="bilder/laufwerk-einbinden.png" alt="Dialog Platte einbinden mit Warnung vor Datenverlust" width="560">
+
+1. Platte einstecken. Sie erscheint nach kurzer Zeit unter **Speicher**, auf der Übersicht spätestens nach etwa einer Minute.
+2. **Einbinden** klicken.
+3. **Verwendung** wählen: *Longhorn* verteilt Daten auf mehrere Nodes, *Lokaler Speicher* ist schnell, aber an diesen Node gebunden. Angeboten wird, was im Cluster läuft.
+4. Sind Daten auf der Platte, den angezeigten Anschlussnamen eintippen. **Danach sind sie endgültig weg.**
+
+Ein Neustart ist nicht nötig. Der Node braucht mindestens Talos 1.10.
+
+### Eine Platte ausbauen
+
+<img src="bilder/laufwerk-entfernen.png" alt="Dialog Platte entfernen" width="560">
+
+1. An der Platte auf **Entfernen** klicken.
+2. Warten. Longhorn verschiebt erst alle Daten auf andere Platten, das kann Stunden dauern. **Abbrechen** ist währenddessen möglich.
+3. Erst ziehen, wenn im Verlauf steht: **„Die Platte kann jetzt gezogen werden.“**
+
+### Wenn etwas nicht stimmt
+
+| Anzeige | Was tun |
+|---|---|
+| Platte fehlt | Wieder einstecken und den Node neu starten. Ist sie defekt, den Eintrag entfernen |
+| Neustart nötig | Die Platte wurde im Betrieb gezogen und wieder gesteckt. Node neu starten |
+| Einrichtung fehlgeschlagen | Eintrag entfernen und die Platte neu einbinden |
+| Gehört zu Ceph, ZFS, LVM oder RAID | Die App fasst sie nicht an. Verwalte sie mit dem jeweiligen Programm |
+
+## 11. Netzwerk
+
+![Freigaben und Webadressen, nummeriert](bilder/netzwerk.png)
+
+1. **Freigaben** machen einen Port einer VM oder App erreichbar.
+2. **Webadressen** führen einen Namen wie `cloud.example.com` zu einer Freigabe. Dafür muss im Cluster ein Ingress-Controller laufen, zum Beispiel Traefik.
+
+### Beispiel: per SSH auf eine VM
+
+<img src="bilder/freigabe-neu.png" alt="Dialog Freigabe anlegen" width="560">
+
+1. **Neue Freigabe** klicken und die VM als **Ziel** wählen.
+2. **Im Netzwerk** wählen, als **Port** 22 eintragen, **Freigabe anlegen**.
+3. In der Liste steht jetzt die Adresse, zum Beispiel `192.168.10.11:31022`. Damit verbindest du dich: `ssh -p 31022 benutzer@192.168.10.11`.
+
+### Webadresse anlegen
+
+Lege zuerst eine Freigabe an, *Nur im Cluster* genügt. Dann auf **Webadresse** klicken, den Namen eintragen und die Freigabe wählen. Der DNS-Eintrag muss auf den Ingress-Controller zeigen. Für HTTPS gibst du den Namen eines TLS-Secrets an.
+
+## 12. Sicherheit
+
+**Wer sich anmelden kann, steuert den ganzen Cluster samt Nodes.** Deshalb:
+
+- Port 30443 nur im internen Netz oder über ein VPN erreichbar machen, nie direkt aus dem Internet.
+- Das erzeugte Passwort unter **Einrichtung → Passwort ändern** ersetzen. Es braucht mindestens 12 Zeichen, und alle anderen Anmeldungen enden dabei.
+- An fremden Rechnern **Abmelden** klicken.
+
+**Eigenes Zertifikat** hinterlegen, es gilt nach spätestens zehn Minuten:
+
+```bash
+kubectl -n talos-virt-manager create secret tls talosvirtmanager-tls --cert=zertifikat.pem --key=schluessel.pem
+```
+
+### Passwort vergessen
+
+Es entsteht ein neues, das du wie unter [Anmelden](#3-anmelden) ausliest:
+
+```bash
+kubectl -n talos-virt-manager delete secret talosvirtmanager-admin
+kubectl -n talos-virt-manager rollout restart deployment/talosvirtmanager
+```
+
+## 13. Aktualisieren und entfernen
+
+**Aktualisieren:** denselben Befehl wie bei der Installation ausführen. VMs und Apps laufen weiter, nur die Oberfläche ist kurz weg. KubeVirt, CDI und Longhorn behalten ihre Version.
+
+**Entfernen:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main/install.sh | bash -s -- --uninstall
+```
+
+VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
+
+## 14. Hilfe bei Problemen
+
+| Problem | Ursache und Lösung |
+|---|---|
+| Installer meldet „Kein Zugriff auf den Cluster“ | `kubectl get nodes` muss funktionieren. Sonst Zugang holen: `talosctl kubeconfig` |
+| Installer meldet „Prüfsumme stimmt nicht“ | Eine Datei wurde unterwegs verändert, oft durch einen Proxy oder Virenscanner. Es wurde nichts davon angewendet |
+| Seite lädt nicht | Port 30443 in der Firewall freigeben und `kubectl -n talos-virt-manager get pods` prüfen |
+| VM bleibt auf „Wird eingerichtet“ | Das Betriebssystem lädt noch, der Fortschritt steht im Status. Sonst Internetzugang des Clusters und Speicherklasse prüfen |
+| VM meldet „Kein passender Node frei“ | Zu wenig freier Arbeitsspeicher, gesperrte Nodes oder fehlende Hardware-Virtualisierung |
+| Umzug ist ausgegraut | Eine Festplatte ist nur von einem Node aus nutzbar. Beim Anlegen „Auf mehreren Nodes gleichzeitig nutzbar“ wählen |
+| Umzug scheitert bei eingerichteter Zwischenablage | Braucht QEMU ab 10.1 in deinem KubeVirt. Sonst die Zwischenablage für diese VM entfernen und sie neu starten |
+| Konsole zeigt „Woanders offen“ | Eine andere Sitzung nutzt sie. **Hier übernehmen** trennt die andere |
+| Sonderzeichen sind vertauscht | Unter **Text eintippen** die Tastatur wählen, die in der VM eingestellt ist |
+| Zwischenablage reagiert nicht | VM über die App neu gestartet? `spice-vdagent` installiert und neu angemeldet? Unter Linux eine Xorg-Sitzung statt Wayland wählen |
+| App: „Image lässt sich nicht laden“ | Name oder Version des Images prüfen |
+| App: „Stürzt nach dem Start ab“ | In den Details das **Protokoll** der Instanz lesen |
+| Räumen endet nach 10 Minuten mit Fehler | Etwas lässt sich nicht verschieben. Der Verlauf nennt es. Der Node bleibt gesperrt, neu gestartet wurde nichts |
+| Laufwerk erscheint nicht | Unter **Einrichtung** muss die Talos-API bereit sein. iSCSI-Platten zeigt die App bewusst nicht |
+
+**Fehler melden:** Lege auf GitHub ein [Issue](https://github.com/dhartmann1979/TalosVirtManager/issues) an und beschreibe, was du getan hast. Hilfreich ist der Text aus **Verlauf** und dieses Protokoll. Entferne vorher interne Adressen und Namen, denn Issues sind öffentlich.
+
+```bash
+kubectl -n talos-virt-manager logs deployment/talosvirtmanager --tail=100
+```
+
+## 15. Begriffe
+
+| Begriff | Bedeutung | In Kubernetes |
+|---|---|---|
+| App | Container-Programm mit einer oder mehreren Instanzen | Deployment, StatefulSet, DaemonSet |
+| Bereich | Ordnet zusammengehörige VMs und Apps | Namespace |
+| Freigabe | Macht einen Port erreichbar | Service |
+| Instanz | Eine laufende Kopie einer App | Pod |
+| Longhorn | Speichersystem, das Daten auf mehrere Nodes kopiert | |
+| Node | Ein Server im Cluster | Node |
+| Räumen | Alles von einem Node wegverschieben | Drain |
+| Snapshot | Festgehaltener Stand der Festplatten einer VM | VirtualMachineSnapshot |
+| Sperren | Node nimmt nichts Neues an | Cordon |
+| Volume | Dauerhafte Festplatte für eine VM oder App | PersistentVolumeClaim |
+| Webadresse | Name, unter dem eine App im Browser erreichbar ist | Ingress |
