@@ -2,6 +2,14 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Gestaltung (30.12.2026, Version 0.2.0)
+
+Auf Wunsch des Nutzers moderner und hübscher. Leitidee: Die Übersicht ist eine dunkle Bühne, auf der jeder Node als Einschub mit seinen VMs und Apps erscheint. Alles andere bleibt ruhig: weiße Karten auf Pearl, große Radien, Status als Plakette.
+- VMs als Kacheln mit Mini-Bildschirm, umschaltbar auf Liste (Wahl liegt im Browser unter `tvm-vms`).
+- Nodes als Karten mit Ringanzeigen, Tabellen für Apps, Volumes und Freigaben.
+- Auf dem Handy liegt das Menü unten.
+- Einziger Verlauf bleibt Blau nach Grün. Keine externen Schriften, die CSP lässt nur eigene Dateien zu.
+
 ## Stand (30.12.2026, Version 0.1.0)
 
 Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit den Rechten aus `deploy/install.yaml`, VM-Vorlagen gegen das Schema von KubeVirt 1.10.

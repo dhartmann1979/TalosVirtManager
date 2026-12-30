@@ -2,6 +2,7 @@ import { api, demo } from './api.js';
 import { h, $, put, icon, status, bytes, num, ago, toast, confirm, form, showText } from './ui.js';
 import * as F from './forms.js';
 
+let grid = true; try { grid = localStorage.getItem('tvm-vms') !== 'liste'; } catch { /* ohne Speicher: Kacheln */ }
 let S, view = '', panel = null, panelKey = '', last = '', showSystem = false, offline = false;
 const { act } = F;
 const match = (...t) => { const q = $('search').value.trim().toLowerCase(); return !q || t.flat().some(x => String(x ?? '').toLowerCase().includes(q)); };
@@ -12,6 +13,12 @@ const link = (type, o) => h`<button class="link" data-open="${open(type, o)}">${
 const cells = (heads, rows) => h`<div class="scroll"><table class="stack"><thead><tr>${heads.map(x => h`<th scope="col">${x}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 const td = (l, x) => h`<td data-l="${l}">${x}</td>`;
 const empty = (title, text, button) => h`<div class="empty"><h2>${title}</h2><p class="soft">${text}</p>${button}</div>`;
+const chip = (ic, green) => h`<span class="chip ${green ? 'g' : ''}">${icon(ic)}</span>`;
+const ring = (v, color) => h`<svg class="ring" viewBox="0 0 58 58" aria-hidden="true" style="--c:${color || 'var(--blue)'}"><circle cx="29" cy="29" r="25"/>${v > 0 && h`<circle cx="29" cy="29" r="25" pathLength="100" stroke-dasharray="${Math.max(1, Math.min(100, v))} 100"/>`}</svg>`;
+const gauge = (v, big, small, color) => h`<div class="gauge">${ring(v, color)}<div><b>${big}</b><span class="soft small">${small}</span></div></div>`;
+const count = (n, type, one, many) => { const c = n.blocks.filter(b => b.type === type).length; return `${c} ${c === 1 ? one : many}`; };
+const pct = m => m.total ? m.used / m.total * 100 : 0;
+const cores = v => `${v.cores} ${v.cores === 1 ? 'Kern' : 'Kerne'}`;
 const nothing = () => h`<p class="soft">Nichts gefunden für „${$('search').value}“.</p>`;
 
 const VM = {
@@ -49,27 +56,35 @@ const VIEWS = {
     render() {
       const bad = problems(), run = S.vms.filter(v => v.status === 'Running').length, apps = S.apps.filter(a => !a.system), max = Math.max(...S.nodes.map(n => n.mem.total), 1);
       const jobs = S.jobs.filter(j => j.status === 'running' || Date.now() - new Date(j.ended) < 600_000);
-      return h`<p class="sum">${S.nodes.filter(n => n.ready).length} von ${S.nodes.length} Nodes bereit. ${run} von ${S.vms.length} VMs laufen, dazu ${apps.length} ${apps.length === 1 ? 'App' : 'Apps'}.</p>
-      ${setupOpen() > 0 && h`<p class="note">Bei der Einrichtung fehlt noch etwas. <a href="#einrichtung">Einrichtung öffnen</a></p>`}
-      <section><h2>Was läuft wo</h2><div class="map">${S.nodes.map(n => {
+      const sum = k => S.nodes.reduce((a, n) => ({ used: a.used + n[k].used, total: a.total + n[k].total }), { used: 0, total: 0 }), cpu = sum('cpu'), mem = sum('mem'), healthy = apps.filter(a => appStatus(a)[0] !== 'bad').length;
+      const word = S.nodes.some(n => n.measured) ? 'genutzt' : 'reserviert';
+      return h`${setupOpen() > 0 && h`<p class="note">Bei der Einrichtung fehlt noch etwas. <a href="#einrichtung">Einrichtung öffnen</a></p>`}
+      <div class="stage"><div class="top"><h2 class="big">${bad.length === 0 ? 'Im Cluster läuft alles rund' : bad.length === 1 ? 'Eine Sache braucht dich' : `${bad.length} Dinge brauchen dich`}</h2>
+      <div class="gauges">${gauge(pct(cpu), `${Math.round(pct(cpu))} %`, `CPU ${word}`)}${gauge(pct(mem), `${Math.round(pct(mem))} %`, `Speicher ${word}`)}${gauge(S.vms.length ? run / S.vms.length * 100 : 0, `${run} von ${S.vms.length}`, 'VMs laufen', 'var(--cream)')}${gauge(apps.length ? healthy / apps.length * 100 : 0, `${healthy} von ${apps.length}`, 'Apps in Ordnung', '#2fb57c')}</div></div>
+      <div class="map">${S.nodes.map(n => {
     const reserved = n.blocks.reduce((a, b) => a + b.mem, 0), w = m => m / n.mem.total * 100;
     return h`<div class="node"><button class="who" data-open="${open('node', n)}"><b>${n.name}</b>${status(nodeStatus(n))}</button>
       <div class="bar" style="width:${Math.max(40, n.mem.total / max * 100)}%">${n.blocks.filter(b => b.mem > 0).map(b => {
     const t = `${b.name}, ${bytes(b.mem)}`, cls = `${b.type}${w(b.mem) * n.mem.total / max < 9 ? ' thin' : ''}`, st = `width:${w(b.mem)}%`;
-    return b.type === 'system' ? h`<span class="${cls}" style="${st}" title="${t}"><b>${b.name}</b><span>${bytes(b.mem)}</span></span>` : h`<button class="${cls}" style="${st}" title="${t}" aria-label="${t}" data-find="${b.type}|${b.ns}|${b.name}"><b>${b.name}</b>${bytes(b.mem)}</button>`;
+    return b.type === 'system' ? h`<span class="${cls}" style="${st}" title="${t}"><b>${b.name}</b>${bytes(b.mem)}</span>` : h`<button class="${cls}" style="${st}" title="${t}" aria-label="${t}" data-find="${b.type}|${b.ns}|${b.name}"><b>${b.name}</b>${bytes(b.mem)}</button>`;
   })}<span class="free">${bytes(Math.max(0, n.mem.total - reserved))} frei</span></div></div>`;
-  })}<p class="key"><span style="--c:var(--blue)">VMs</span><span style="--c:var(--green)">Apps</span><span style="--c:var(--pearl)">System</span>Breite = reservierter Arbeitsspeicher</p></div></section>
+  })}<p class="key"><span style="--c:var(--blue)">VMs</span><span style="--c:#00804a">Apps</span><span style="--c:#5a7682">System</span>Breite = reservierter Arbeitsspeicher</p></div></div>
       ${jobs.length > 0 && h`<section><h2>Laufende Arbeiten</h2><ul class="list">${jobs.map(j => h`<li>${status(j.status === 'running' ? ['busy', j.title] : j.status === 'done' ? ['ok', `${j.title} fertig`] : ['bad', `${j.title} fehlgeschlagen`])}<div><b>${j.node}</b><br><span class="soft small">${j.log.trim().split('\n').pop()}</span></div><button class="btn" data-act="job" data-id="${j.id}">Verlauf</button></li>`)}</ul></section>`}
       <div class="two"><section><h2>${bad.length ? 'Braucht Aufmerksamkeit' : 'Alles in Ordnung'}</h2>${bad.length ? h`<ul class="list">${bad.map(([s, t, m, o]) => h`<li><div><b>${t}</b><br>${status(s)}${m && h`<br><span class="soft small">${m}</span>`}</div><button class="btn" data-open="${o}">Ansehen</button></li>`)}</ul>` : h`<p class="soft">Keine VM, App oder Node meldet ein Problem.</p>`}</section>
       <section><h2>Letzte Warnungen</h2>${S.events.length ? h`<ul class="list">${S.events.slice(0, 5).map(e => h`<li><div><b>${e.name}</b> <span class="soft small">${ago(e.at)}</span><br><span class="small">${e.message}</span></div></li>`)}</ul>` : h`<p class="soft">Keine Warnungen in der letzten Stunde.</p>`}</section></div>`;
     },
   },
   vms: {
-    title: 'Virtuelle Maschinen', nav: 'VMs', icon: 'vm', count: () => S.vms.length, tools: () => S.setup.kubevirt && btn('newVm', 'Neue VM', { ic: 'plus', cls: 'main' }),
+    title: 'Virtuelle Maschinen', nav: 'VMs', icon: 'vm', count: () => S.vms.length, tools: () => S.setup.kubevirt && h`<div class="seg" role="group" aria-label="Darstellung"><button data-act="tiles" aria-pressed="${grid}">Kacheln</button><button data-act="rows" aria-pressed="${!grid}">Liste</button></div>${btn('newVm', 'Neue VM', { ic: 'plus', cls: 'main' })}`,
     render() {
       if (!S.setup.kubevirt) return empty('KubeVirt ist noch nicht installiert', 'Es wird gebraucht, um VMs auf Talos zu betreiben.', h`<a class="btn main" href="#einrichtung">Zur Einrichtung</a>`);
       if (!S.vms.length) return empty('Noch keine VM', 'Lege eine Linux-VM in wenigen Schritten an oder installiere ein System von einer ISO-Datei.', btn('newVm', 'Erste VM anlegen', { cls: 'main' }));
       const list = S.vms.filter(v => match(v.name, v.ns, v.os, v.node, v.ip, vmStatus(v)[1]));
+      if (list.length && grid) return h`<div class="tiles">${list.map(v => {
+        const on = v.status === 'Running', off = v.status === 'Stopped', id = open('vm', v);
+        return h`<article class="tile" data-open="${id}"><button class="mon ${on ? '' : 'off'}" data-act="${on ? 'screen' : off ? 'start' : 'show'}" data-id="${id}"><b>${v.os || 'Unbekanntes System'}</b><span class="go">${on ? h`${icon('vm')}Bildschirm öffnen` : off ? h`${icon('play')}Einschalten` : vmStatus(v)[1]}</span></button>
+        <div class="in"><div class="hd">${link('vm', v)}${status(vmStatus(v))}</div><div class="soft">${cores(v)}, ${bytes(v.memory)}<br>${v.node ? `${v.node}, ${v.ip || 'noch ohne Adresse'}` : `Bereich ${v.ns}`}</div></div></article>`;
+      })}</div>`;
       return list.length ? cells(['Name', 'Status', 'System', 'Größe', 'Node', 'Adresse', ''], list.map(v => h`<tr data-open="${open('vm', v)}"><td>${link('vm', v)}<br><span class="soft small">${v.ns}</span></td>${td('Status', status(vmStatus(v)))}${td('System', v.os || 'Unbekannt')}${td('Größe', `${v.cores} ${v.cores === 1 ? 'Kern' : 'Kerne'}, ${bytes(v.memory)}`)}${td('Node', v.node || '–')}${td('Adresse', v.ip || '–')}
         <td class="acts"><div class="row">${v.status === 'Running' ? h`${iconBtn('screen', open('vm', v), `Bildschirm von ${v.name}`, 'vm')}${iconBtn('stop', open('vm', v), `${v.name} herunterfahren`, 'stop')}` : v.status === 'Stopped' ? iconBtn('start', open('vm', v), `${v.name} starten`, 'play') : ''}</div></td></tr>`)) : nothing();
     },
@@ -79,21 +94,26 @@ const VIEWS = {
     render() {
       const all = S.apps.filter(a => showSystem || !a.system), list = all.filter(a => match(a.name, a.ns, a.images.map(i => i.image), appStatus(a)[1]));
       if (!all.length) return empty('Noch keine App', 'Starte einen Container aus einem Image. Speicher und Erreichbarkeit stellst du im selben Schritt ein.', btn('newApp', 'Erste App starten', { cls: 'main' }));
-      return list.length ? cells(['Name', 'Status', 'Instanzen', 'Image', 'Erreichbar über', ''], list.map(a => {
+      return list.length ? cells(['Name', 'Status', 'Instanzen', h`<span class="img">Image</span>`, 'Erreichbar über', ''], list.map(a => {
         const svc = S.services.filter(s => s.ns === a.ns && s.targets.includes(a.name));
-        return h`<tr data-open="${open('app', a)}"><td>${link('app', a)}<br><span class="soft small">${a.ns}</span></td>${td('Status', status(appStatus(a)))}${td('Instanzen', `${a.ready} / ${a.want}`)}${td('Image', a.images.map(i => i.image.replace(/@sha256.*/, '')).join(', '))}${td('Erreichbar über', svc.length ? svc.flatMap(reach).slice(0, 2).map(x => h`<div>${x}</div>`) : '–')}<td class="acts"><div class="row">${iconBtn('restartApp', open('app', a), `${a.name} neu starten`, 'again')}</div></td></tr>`;
+        return h`<tr data-open="${open('app', a)}"><td><div class="nm">${chip('app', true)}<div>${link('app', a)}<br><span class="soft small">${a.ns}</span></div></div></td>${td('Status', status(appStatus(a)))}${td('Instanzen', `${a.ready} / ${a.want}`)}${td('Image', a.images.map(i => i.image.replace(/@sha256.*/, '')).join(', '))}${td('Erreichbar über', svc.length ? svc.flatMap(reach).slice(0, 2).map(x => h`<div>${x}</div>`) : '–')}<td class="acts"><div class="row">${iconBtn('restartApp', open('app', a), `${a.name} neu starten`, 'again')}</div></td></tr>`;
       })) : nothing();
     },
   },
   nodes: {
     title: 'Nodes', icon: 'node', count: () => S.nodes.length,
-    render: () => { const list = S.nodes.filter(n => match(n.name, n.ip, n.talos)); return list.length ? cells(['Name', 'Status', 'Aufgabe', 'CPU', 'Arbeitsspeicher', 'Talos', 'Adresse'], list.map(n => h`<tr data-open="${open('node', n)}"><td>${link('node', n)}</td>${td('Status', status(nodeStatus(n)))}${td('Aufgabe', n.controlPlane ? 'Steuerung' : 'Arbeit')}${td('CPU', meter(n.cpu, `${num(n.cpu.used)} von ${num(n.cpu.total)}`))}${td('Speicher', meter(n.mem, `${bytes(n.mem.used)} von ${bytes(n.mem.total)}`))}${td('Talos', n.talos || n.os)}${td('Adresse', n.ip)}</tr>`)) : nothing(); },
+    render: () => {
+      const list = S.nodes.filter(n => match(n.name, n.ip, n.talos)), hot = m => pct(m) > 90 ? 'var(--bad)' : undefined;
+      return list.length ? h`<div class="tiles wide">${list.map(n => h`<article class="tile host" data-open="${open('node', n)}"><div class="in"><div class="hd"><div class="nm">${chip('node')}<div>${link('node', n)}<br><span class="soft small">${n.controlPlane ? 'Steuerung' : 'Arbeit'}, ${n.ip}</span></div></div>${status(nodeStatus(n))}</div>
+        <div class="pair">${gauge(pct(n.cpu), `${Math.round(pct(n.cpu))} %`, `von ${num(n.cpu.total)} Kernen`, hot(n.cpu))}${gauge(pct(n.mem), `${Math.round(pct(n.mem))} %`, `von ${bytes(n.mem.total)}`, hot(n.mem))}</div>
+        <div class="ft soft small"><span>Talos ${n.talos || 'unbekannt'}</span><span>${count(n, 'vm', 'VM', 'VMs')}, ${count(n, 'app', 'App', 'Apps')}</span></div></div></article>`)}</div>` : nothing();
+    },
   },
   speicher: {
     title: 'Speicher', icon: 'disk', count: () => S.volumes.filter(v => !v.system).length, system: true, tools: () => btn('newVolume', 'Neues Volume', { ic: 'plus', cls: 'main' }),
     render() {
       const all = S.volumes.filter(v => showSystem || !v.system), list = all.filter(v => match(v.name, v.ns, v.class, v.usedBy));
-      return h`${all.length === 0 ? empty('Noch kein Volume', 'Volumes entstehen automatisch mit jeder VM oder App, die Speicher braucht. Du kannst sie auch einzeln anlegen.', btn('newVolume', 'Volume anlegen', { cls: 'main' })) : list.length ? cells(['Name', 'Status', 'Größe', 'Verwendet von', 'Speicherklasse'], list.map(v => h`<tr data-open="${open('volume', v)}"><td>${link('volume', v)}<br><span class="soft small">${v.ns}</span></td>${td('Status', status(volStatus(v)))}${td('Größe', bytes(v.size))}${td('Verwendet von', v.usedBy.join(', ') || h`<span class="soft">Niemandem</span>`)}${td('Klasse', v.class || '–')}</tr>`)) : nothing()}
+      return h`${all.length === 0 ? empty('Noch kein Volume', 'Volumes entstehen automatisch mit jeder VM oder App, die Speicher braucht. Du kannst sie auch einzeln anlegen.', btn('newVolume', 'Volume anlegen', { cls: 'main' })) : list.length ? cells(['Name', 'Status', 'Größe', 'Verwendet von', 'Speicherklasse'], list.map(v => h`<tr data-open="${open('volume', v)}"><td><div class="nm">${chip('disk')}<div>${link('volume', v)}<br><span class="soft small">${v.ns}</span></div></div></td>${td('Status', status(volStatus(v)))}${td('Größe', bytes(v.size))}${td('Verwendet von', v.usedBy.join(', ') || h`<span class="soft">Niemandem</span>`)}${td('Klasse', v.class || '–')}</tr>`)) : nothing()}
       <section><h2>Speicherklassen</h2>${S.classes.length ? h`<ul class="list">${S.classes.map(c => h`<li><div><b>${c.name}</b>${c.default && ' (Standard)'}<br><span class="soft small">${c.provisioner}, ${c.expandable ? 'Volumes lassen sich vergrößern' : 'feste Größe'}</span></div></li>`)}</ul>` : h`<p class="note bad">Keine Speicherklasse vorhanden. <a href="#einrichtung">Zur Einrichtung</a></p>`}</section>`;
     },
   },
@@ -102,7 +122,7 @@ const VIEWS = {
     render() {
       const all = S.services.filter(s => showSystem || !s.system), list = all.filter(s => match(s.name, s.ns, s.targets, s.ip, s.external)), ing = S.ingresses.filter(i => match(i.name, i.rules.map(r => r.host)));
       const kinds = { ClusterIP: 'Nur im Cluster', NodePort: 'Im Netzwerk', LoadBalancer: 'Eigene Adresse', ExternalName: 'Weiterleitung' };
-      return h`<section><h2>Freigaben</h2>${list.length ? cells(['Name', 'Führt zu', 'Erreichbarkeit', 'Adresse'], list.map(s => h`<tr data-open="${open('service', s)}"><td>${link('service', s)}<br><span class="soft small">${s.ns}</span></td>${td('Führt zu', s.targets.join(', ') || h`<span class="soft">Keinem bekannten Ziel</span>`)}${td('Art', kinds[s.type])}${td('Adresse', reach(s).map(x => h`<div>${x}</div>`))}</tr>`)) : all.length ? nothing() : empty('Noch keine Freigabe', 'Eine Freigabe macht einen Port einer VM oder App erreichbar.', btn('newService', 'Freigabe anlegen', { cls: 'main' }))}</section>
+      return h`<section><h2>Freigaben</h2>${list.length ? cells(['Name', 'Führt zu', 'Erreichbarkeit', 'Adresse'], list.map(s => h`<tr data-open="${open('service', s)}"><td><div class="nm">${chip('net')}<div>${link('service', s)}<br><span class="soft small">${s.ns}</span></div></div></td>${td('Führt zu', s.targets.join(', ') || h`<span class="soft">Keinem bekannten Ziel</span>`)}${td('Art', kinds[s.type])}${td('Adresse', reach(s).map(x => h`<div>${x}</div>`))}</tr>`)) : all.length ? nothing() : empty('Noch keine Freigabe', 'Eine Freigabe macht einen Port einer VM oder App erreichbar.', btn('newService', 'Freigabe anlegen', { cls: 'main' }))}</section>
       <section><h2>Webadressen</h2>${ing.length ? cells(['Adresse', 'Führt zu', 'HTTPS', ''], ing.map(i => h`<tr><td>${i.rules.map(r => h`<div><a href="${i.tls ? 'https' : 'http'}://${r.host}${r.path}" target="_blank" rel="noopener">${r.host}${r.path === '/' ? '' : r.path}</a></div>`)}<span class="soft small">${i.ns}</span></td>${td('Führt zu', i.rules.map(r => h`<div>${r.service}, Port ${r.port}</div>`))}${td('HTTPS', i.tls ? 'Ja' : 'Nein')}<td class="acts"><button class="btn" data-act="delIngress" data-id="${open('ingress', i)}">Löschen</button></td></tr>`)) : h`<p class="soft">Noch keine Webadresse. Damit wird eine App unter einem Namen wie wiki.example.com erreichbar.</p>`}</section>`;
     },
   },
@@ -169,11 +189,12 @@ const DETAIL = {
     <div class="row">${btn('grow', 'Vergrößern', { off: !v.expandable || v.phase !== 'Bound', title: v.expandable ? '' : 'Die Speicherklasse erlaubt kein Vergrößern.' })}${btn('yaml', 'YAML anzeigen')}${btn('delVolume', 'Volume löschen', { cls: 'bad', off: v.usedBy.length > 0, title: v.usedBy.length ? 'Wird noch verwendet' : '' })}</div>`],
   service: s => [null, h`${facts([['Führt zu', s.targets.join(', ') || 'Keinem bekannten Ziel'], ['Adresse', reach(s).map(x => h`<div>${x}</div>`)], ['Im Cluster', s.ip], ['Ports', s.ports.map(p => h`<div>${p.port} zu ${p.target}, ${p.protocol}</div>`)], ['Angelegt', ago(s.created)]])}<div class="row">${btn('yaml', 'YAML anzeigen')}${btn('delService', 'Freigabe löschen', { cls: 'bad', off: s.system })}</div>`],
 };
+const VIEWS_ICON = { vm: 'vm', app: 'app', node: 'node', volume: 'disk', service: 'net' };
 function drawPanel() {
   if (!panel) return;
   const [type, o] = find(panel);
   if (!o) { $('panel').close(); return; }
-  const [st, body] = DETAIL[type](o), out = String(h`<div class="dh"><div><h2>${o.name}</h2>${st && status(st)}${o.ns && h`<span class="soft small">Bereich ${o.ns}</span>`}</div><button class="btn icon" data-closepanel aria-label="Schließen">${icon('x')}</button></div><div class="db">${body}</div>`);
+  const [st, body] = DETAIL[type](o), out = String(h`<div class="dh">${chip(VIEWS_ICON[type], type === 'app')}<div><h2>${o.name}</h2>${st && status(st)}${o.ns && h`<span class="soft small">Bereich ${o.ns}</span>`}</div><button class="btn icon" data-closepanel aria-label="Schließen">${icon('x')}</button></div><div class="db">${body}</div>`);
   if (out === panelKey) return;
   const top = $('panel').scrollTop, f = focusKey($('panel')); panelKey = out; $('panel').innerHTML = out; $('panel').scrollTop = top; refocus($('panel'), f);
 }
@@ -189,7 +210,7 @@ function draw() {
   const id = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'uebersicht', v = VIEWS[id];
   if (id !== view) { view = id; last = ''; $('search').value = ''; scrollTo(0, 0); }
   document.title = `${v.title} – TalosVirtManager`; $('title').textContent = v.title; $('search').hidden = Boolean(v.nosearch);
-  const nav = String(h`<div class="brand"><img src="icon.svg" alt="">TalosVirtManager</div>${Object.entries(VIEWS).map(([k, x]) => h`<a href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.nav || x.title}<span class="count">${x.count?.()}</span></a>`)}<div class="grow"></div>${demo ? h`<p class="small" style="padding:0 12px">Demo mit Beispieldaten</p>` : h`<button data-act="logout">${icon('out')}Abmelden</button>`}`);
+  const nav = String(h`<div class="brand"><img src="icon.svg" alt="">TalosVirtManager</div>${Object.entries(VIEWS).map(([k, x]) => h`<a href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.nav || x.title}<span class="count">${x.count?.()}</span></a>`)}<div class="grow"></div>${demo ? h`<p class="foot2">Demo mit Beispieldaten</p>` : h`<button data-act="logout">${icon('out')}Abmelden</button>`}`);
   if ($('nav').dataset.k !== nav) { $('nav').dataset.k = nav; $('nav').innerHTML = nav; }
   const out = String(h`${offline && h`<p class="note bad">${offline} Angezeigt wird der letzte bekannte Stand.</p>`}${v.render()}${v.system && h`<label class="check"><input type="checkbox" id="sys" ${showSystem ? h`checked` : ''}><span>Systemdienste anzeigen</span></label>`}`);
   if (out !== last) { const f = focusKey($('main')); last = out; $('main').innerHTML = out; put($('tools'), v.tools?.()); refocus($('main'), f); }
@@ -240,7 +261,9 @@ $('screen').addEventListener('close', () => { rfb?.disconnect(); rfb = null; });
 const vmAct = (v, a, msg, body) => act('POST', `/vms/${v.ns}/${v.name}/${a}`, body || {}, msg);
 const nodeAct = (n, a, msg, body) => act('POST', `/nodes/${n.name}/${a}`, body || {}, msg);
 const appPath = a => `/apps/${a.kind}/${a.ns}/${a.name}`;
+const layout = g => { grid = g; try { localStorage.setItem('tvm-vms', g ? 'kacheln' : 'liste'); } catch { /* nur für diese Sitzung */ } draw(); };
 const ACT = {
+  tiles: () => layout(true), rows: () => layout(false), show: (v, id) => openPanel(id),
   newVm: F.newVm, newApp: F.newApp, newVolume: F.newVolume, newService: F.newService, newIngress: F.newIngress, password: F.changePassword,
   logout: async () => { await api('POST', '/logout', {}); login(); },
   job: (_, id) => showText('Verlauf', () => S.jobs.find(j => j.id === id)?.log),
