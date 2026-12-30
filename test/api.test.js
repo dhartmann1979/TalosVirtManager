@@ -39,13 +39,13 @@ before(async () => {
     '--service-account-key-file', f('sa.pub'), '--service-account-signing-key-file', f('sa.key'), '--service-account-issuer', 'https://test', '--service-cluster-ip-range', '10.96.0.0/16', '--disable-admission-plugins', 'ServiceAccount']);
   for (let i = 0; ; i++) { try { kubectl(['get', '--raw', '/readyz']); break; } catch (e) { if (i > 60) throw e; await sleep(500); } }
 
-  const crd = (group, version, plural, kind, status = true) => ({
-    apiVersion: 'apiextensions.k8s.io/v1', kind: 'CustomResourceDefinition', metadata: { name: `${plural}.${group}` },
-    spec: { group, scope: 'Namespaced', names: { plural, kind, singular: kind.toLowerCase() }, versions: [{ name: version, served: true, storage: true, schema: { openAPIV3Schema: { type: 'object', 'x-kubernetes-preserve-unknown-fields': true } }, ...(status && { subresources: { status: {} } }) }] },
+  const crd = (group, version, plural, kind, status = true, scope = 'Namespaced') => ({
+    apiVersion: 'apiextensions.k8s.io/v1', kind: 'CustomResourceDefinition', metadata: { name: `${plural}.${group}`, annotations: { 'api-approved.kubernetes.io': 'https://example.com/test' } },
+    spec: { group, scope, names: { plural, kind, singular: kind.toLowerCase() }, versions: [{ name: version, served: true, storage: true, schema: { openAPIV3Schema: { type: 'object', 'x-kubernetes-preserve-unknown-fields': true } }, ...(status && { subresources: { status: {} } }) }] },
   });
   apply([crd('kubevirt.io', 'v1', 'virtualmachines', 'VirtualMachine'), crd('kubevirt.io', 'v1', 'kubevirts', 'KubeVirt'), crd('kubevirt.io', 'v1', 'virtualmachineinstances', 'VirtualMachineInstance'), crd('kubevirt.io', 'v1', 'virtualmachineinstancemigrations', 'VirtualMachineInstanceMigration'),
     crd('cdi.kubevirt.io', 'v1beta1', 'datavolumes', 'DataVolume'), crd('snapshot.kubevirt.io', 'v1beta1', 'virtualmachinesnapshots', 'VirtualMachineSnapshot'), crd('snapshot.kubevirt.io', 'v1beta1', 'virtualmachinerestores', 'VirtualMachineRestore'),
-    crd('longhorn.io', 'v1beta2', 'nodes', 'Node'), crd('talos.dev', 'v1alpha1', 'serviceaccounts', 'ServiceAccount')]);
+    ...[['nodes', 'Node'], ['volumes', 'Volume'], ['backuptargets', 'BackupTarget'], ['backups', 'Backup'], ['snapshots', 'Snapshot']].map(x => crd('longhorn.io', 'v1beta2', ...x)), crd('snapshot.storage.k8s.io', 'v1', 'volumesnapshots', 'VolumeSnapshot'), crd('snapshot.storage.k8s.io', 'v1', 'volumesnapshotcontents', 'VolumeSnapshotContent', true, 'Cluster'), crd('snapshot.storage.k8s.io', 'v1', 'volumesnapshotclasses', 'VolumeSnapshotClass', false, 'Cluster'), crd('talos.dev', 'v1alpha1', 'serviceaccounts', 'ServiceAccount')]);
   kubectl(['apply', '-f', '-'], fs.readFileSync(new URL('../deploy/install.yaml', import.meta.url)));
   apply([
     { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'kubevirt' } }, { apiVersion: 'kubevirt.io/v1', kind: 'KubeVirt', metadata: { name: 'kubevirt', namespace: 'kubevirt' }, spec: { configuration: { developerConfiguration: { featureGates: ['Snapshot', 'Sidecar'] } } } },
@@ -208,6 +208,46 @@ test('Node-Vorbereitung läuft über den gespeicherten Auftrag', { timeout: 90_0
   assert.deepEqual([r.rollout, r.nodes[0].config], [null, false]); assert.match(fs.readFileSync(f('talos.json'), 'utf8'), /volumeType: directory/);
   await ok('POST', '/vms', { name: 'mig01', ns: 'vms', source: 'image', image: 'debian13', shared: true, cores: 1, memory: 1, disk: 20, password: 'x' });
   assert.equal(JSON.parse(kubectl(['-n', 'vms', 'get', 'virtualmachine', 'mig01', '-o', 'json'])).spec.dataVolumeTemplates[0].spec.storage.volumeMode, 'Block'); await ok('DELETE', '/vms/vms/mig01'); fs.rmSync(f('talosconfig'));
+});
+test('Backup: Ziel, sichern, Zeitplan, wiederherstellen, löschen', { timeout: 180_000 }, async () => {
+  const K = o => JSON.parse(kubectl([...o, '-o', 'json'])), LN = ['-n', 'longhorn-system'], stat = (kind, n, status, ns = 'longhorn-system') => kubectl(['-n', ns, 'patch', kind, n, '--subresource=status', '--type=merge', '-p', JSON.stringify({ status })]);
+  const L = k => `talosvirtmanager.io/${k}`, items = async () => { await sleep(4200); return ok('GET', '/backup'); }, ended = async () => { for (let i = 0; i < 40; i++) { const j = (await state()).jobs[0]; if (j.status !== 'running') return j; } throw new Error('Auftrag hängt'); };
+  const soon = async (kind, ns, n) => { for (let i = 0; i < 40; i++) { const l = K(['-n', ns, 'get', kind]).items.filter(x => n.test(x.metadata.name)); if (l.length) return l; await sleep(300); } throw new Error(`${kind} fehlt`); };
+  assert.equal((await ok('GET', '/backup')).longhorn, false);
+  apply({ apiVersion: 'longhorn.io/v1beta2', kind: 'BackupTarget', metadata: { name: 'default', namespace: 'longhorn-system' }, spec: { backupTargetURL: '' } });
+  await ok('POST', '/backup/target', { kind: 's3', bucket: 'mein-bucket', key: 'AK', secret: 'GEHEIM1' }); await ok('POST', '/backup/target', { kind: 'smb', host: 'nas.lan', path: 'backup', user: 'u', password: 'GEHEIM2' });
+  assert.deepEqual(Object.keys(K([...LN, 'get', 'secret', 'talosvirtmanager-backup']).data), ['CIFS_PASSWORD', 'CIFS_USERNAME']); assert.equal(K([...LN, 'get', 'backuptargets.longhorn.io', 'default']).spec.backupTargetURL, 'cifs://nas.lan/backup'); assert.ok(!output.includes('GEHEIM'));
+  await ok('POST', '/vms', { name: 'db01', ns: 'vms', source: 'image', image: 'debian13', shared: true, cores: 1, memory: 1, disk: 20, password: 'x' });
+  const claim = (n, ns, pv) => ({ apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name: n, namespace: ns }, spec: { accessModes: ['ReadWriteMany'], volumeMode: 'Block', storageClassName: 'longhorn-vm', volumeName: pv, resources: { requests: { storage: '20Gi' } } } });
+  apply([claim('db01-system', 'vms', 'pvc-a'), { apiVersion: 'longhorn.io/v1beta2', kind: 'Volume', metadata: { name: 'pvc-a', namespace: 'longhorn-system' }, spec: {} },
+    { apiVersion: 'kubevirt.io/v1', kind: 'VirtualMachineInstance', metadata: { name: 'db01', namespace: 'vms' }, spec: { domain: { firmware: { uuid: 'u-1' } } } }]);
+  stat('virtualmachineinstances.kubevirt.io', 'db01', { phase: 'Running', conditions: [{ type: 'AgentConnected', status: 'True' }], interfaces: [{ name: 'default', mac: '02:00:00:00:00:07' }] }, 'vms');
+  const run = { type: 'vm', ns: 'vms', name: 'db01' }; await sleep(4200); assert.equal((await call('POST', '/backup/run', run)).status, 409, 'Ziel nicht erreichbar');
+  stat('backuptargets.longhorn.io', 'default', { available: true });
+  const finish = async () => { let s; for (let i = 0; !s; i++) { if (i > 150) throw new Error('Snapshot fehlt'); await sleep(300); s = K([...LN, 'get', 'snapshots.longhorn.io']).items.find(x => !x.status?.creationTime); } stat('snapshots.longhorn.io', s.metadata.name, { creationTime: 'x' }); let b; for (let i = 0; !b; i++) { if (i > 60) throw new Error('Backup fehlt'); await sleep(300); b = K([...LN, 'get', 'backups.longhorn.io']).items.find(x => !x.status?.state); } stat('backups.longhorn.io', b.metadata.name, { state: 'Completed', size: '5000', volumeSize: String(20 * 2 ** 30), volumeName: 'pvc-a' }); return b; };
+  await ok('POST', '/backup/run', run); const b = await finish(), j = await ended(); assert.equal(j.status, 'done', j.log);
+  assert.ok(calls.some(c => c.endsWith('/db01/freeze')) && calls.some(c => c.endsWith('/db01/unfreeze'))); assert.equal(b.spec.labels[L('name')], 'db01'); assert.equal(b.metadata.labels['backup-volume'], 'pvc-a');
+  let d = await items(), i = d.items.find(x => x.key === 'vm/vms/db01'); assert.equal(i.sets[0].state, 'done'); assert.ok(!JSON.stringify(d).includes(b.spec.labels[L('def')])); const id = i.sets[0].id;
+  // Zeitplan: der Termin war gerade eben, die VM ist älter.
+  const min = new Date(Date.now() + 61_000).toISOString().slice(11, 16);
+  await ok('POST', '/backup/plan', { on: true, every: 'day', time: min, tz: 'UTC', keep: 1 }); d = await items(); assert.ok(d.next); assert.equal(d.items.find(x => x.key === 'vm/vms/db01').planned, true);
+  // Wiederherstellen unter neuem Namen
+  assert.equal((await call('POST', '/backup/restore', { id, ns: 'vms', name: 'db01' })).status, 409, 'VM gibt es noch'); assert.equal((await call('POST', '/backup/restore', { id, ns: 'kube-system', name: 'x' })).status, 400);
+  const back = async (ns, n, pv, body) => { await ok('POST', '/backup/restore', body); const [c] = await soon('volumesnapshotcontents.snapshot.storage.k8s.io', ns, /^tvm-/); assert.equal(c.spec.deletionPolicy, 'Retain'); assert.equal(c.spec.source.snapshotHandle, `bak://pvc-a/${b.metadata.name}`);
+    const [p] = await soon('persistentvolumeclaims', ns, new RegExp(`^${n}$`)); assert.equal(p.spec.dataSource.name, c.metadata.name); kubectl(['-n', ns, 'patch', 'pvc', n, '--type=merge', '-p', JSON.stringify({ spec: { volumeName: pv } })]); stat('persistentvolumeclaims', n, { phase: 'Bound' }, ns);
+    apply({ apiVersion: 'longhorn.io/v1beta2', kind: 'Volume', metadata: { name: pv, namespace: 'longhorn-system' }, spec: {} }); stat('volumes.longhorn.io', pv, { restoreInitiated: true, restoreRequired: false }); return p; };
+  await back('neu', 'kopie-system', 'pvc-b', { id, ns: 'neu', name: 'kopie', start: true });
+  const r = await ended(); assert.equal(r.status, 'done', r.log); const vm = K(['-n', 'neu', 'get', 'virtualmachines.kubevirt.io', 'kopie']); assert.equal(vm.spec.template.spec.domain.firmware.uuid, 'u-1'); assert.equal(vm.spec.template.metadata.labels['kubevirt.io/domain'], 'kopie');
+  assert.equal(K(['-n', 'neu', 'get', 'pvc', 'kopie-system']).metadata.ownerReferences[0].name, 'kopie'); assert.equal(K(['-n', 'neu', 'get', 'secret', 'kopie-cloudinit']).metadata.ownerReferences[0].uid, vm.metadata.uid);
+  assert.ok(calls.some(c => c.endsWith('/neu/virtualmachines/kopie/start'))); assert.equal(K(['get', 'volumesnapshotcontents.snapshot.storage.k8s.io']).items.length, 0, 'Hilfsobjekte sind weg');
+  // Abbrechen räumt alles wieder ab.
+  await ok('POST', '/backup/restore', { id, ns: 'neu', name: 'weg' }); await soon('virtualmachines.kubevirt.io', 'neu', /^weg$/); await sleep(1000); await ok('POST', `/jobs/${(await state()).jobs[0].id}/cancel`); assert.equal((await ended()).status, 'failed');
+  assert.ok(!K(['-n', 'neu', 'get', 'virtualmachines.kubevirt.io']).items.some(x => x.metadata.name === 'weg')); assert.ok(K(['-n', 'longhorn-system', 'get', 'backups.longhorn.io']).items.length, 'Backup bleibt');
+  // Automatik läuft von selbst los, danach bleibt nur ein automatisches Backup.
+  while (new Date().toISOString().slice(11, 16) < min) await sleep(1000); const auto = await finish(); assert.equal(auto.spec.labels[L('by')], 'auto'); assert.equal((await ended()).status, 'done');
+  await ok('POST', '/backup/plan', { on: false, every: 'day', time: min, tz: 'UTC', keep: 1 });
+  await ok('DELETE', `/backup/sets/${id}`); d = await items(); assert.deepEqual(d.items.flatMap(x => x.sets).filter(x => x.id === id), []); assert.ok(d.items.some(x => x.sets.some(y => y.by === 'auto' && y.state === 'done')));
+  await ok('POST', '/backup/target', { kind: 'none' }); assert.throws(() => K([...LN, 'get', 'secret', 'talosvirtmanager-backup'])); assert.equal((await call('POST', '/backup/run', run)).status, 409);
 });
 test('Antworten: komprimiert, unverändert als 304, abgemeldet heißt abgemeldet', async () => {
   const a = await new Promise(r => https.get({ host: '127.0.0.1', port: APP, path: '/api/images', rejectUnauthorized: false, headers: { cookie } }, x => { x.resume(); r(x); })); assert.ok(a.headers.etag);

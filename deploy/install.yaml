@@ -31,6 +31,11 @@ rules:
   # Datenträger: Longhorn und local-path erweitern.
   - { apiGroups: [longhorn.io], resources: [nodes], verbs: [get, list, patch] }
   - { apiGroups: [longhorn.io], resources: [volumes], verbs: [list] }
+  # Backup: Longhorn sichert und lädt, die Zugangsdaten zum Ziel kann die App nur ersetzen, nicht lesen.
+  - { apiGroups: [longhorn.io], resources: [backuptargets], resourceNames: [default], verbs: [get, patch] }
+  - { apiGroups: [longhorn.io], resources: [backups, snapshots], verbs: [get, list, create, delete] }
+  - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-backup], verbs: [delete] }
+  - { apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots, volumesnapshotcontents], verbs: [create, delete] }
   - { apiGroups: [""], resources: [configmaps], resourceNames: [local-path-config], verbs: [get] }
   - { apiGroups: [""], resources: [persistentvolumes], verbs: [list] }
   - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [get, list, create, patch, delete] }
@@ -42,7 +47,7 @@ rules:
   - { apiGroups: [kubevirt.io], resources: [virtualmachines], verbs: [get, list, create, patch, delete] }
   - { apiGroups: [kubevirt.io], resources: [virtualmachineinstances], verbs: [get, list] }
   - { apiGroups: [kubevirt.io], resources: [virtualmachineinstancemigrations], verbs: [list, create] }
-  - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachines/start, virtualmachines/stop, virtualmachines/restart, virtualmachineinstances/pause, virtualmachineinstances/unpause], verbs: [update] }
+  - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachines/start, virtualmachines/stop, virtualmachines/restart, virtualmachineinstances/pause, virtualmachineinstances/unpause, virtualmachineinstances/freeze, virtualmachineinstances/unfreeze], verbs: [update] }
   - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachineinstances/vnc, virtualmachineinstances/vnc/screenshot, virtualmachineinstances/console], verbs: [get] }
   - { apiGroups: [cdi.kubevirt.io], resources: [datavolumes], verbs: [get, list] }
   - { apiGroups: [snapshot.kubevirt.io], resources: [virtualmachinesnapshots, virtualmachinerestores], verbs: [get, list, create, delete] }
@@ -60,7 +65,7 @@ metadata: { name: talosvirtmanager, namespace: talos-virt-manager }
 rules:
   - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-admin], verbs: [get, patch] }
   - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-tls], verbs: [get] }
-  - { apiGroups: [""], resources: [configmaps], resourceNames: [talosvirtmanager-rollout], verbs: [get, patch, delete] }
+  - { apiGroups: [""], resources: [configmaps], resourceNames: [talosvirtmanager-rollout, talosvirtmanager-backup], verbs: [get, patch, delete] }
   - { apiGroups: [talos.dev], resources: [serviceaccounts], verbs: [create] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -92,7 +97,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: talosvirtmanager
-          image: ghcr.io/dhartmann1979/talosvirtmanager:0.5.0
+          image: ghcr.io/dhartmann1979/talosvirtmanager:0.6.0
           imagePullPolicy: IfNotPresent
           env:
             - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }

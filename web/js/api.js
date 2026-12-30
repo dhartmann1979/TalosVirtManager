@@ -17,7 +17,7 @@ export async function api(method, path, body) {
   if (r.status === 304 && seen[path]) return structuredClone(seen[path].out);
   const out = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(out.error || `Fehler ${r.status}`), { status: r.status });
-  const etag = method === 'GET' && ['/state', '/disks', '/prepare'].includes(path) && r.headers.get('etag');
+  const etag = method === 'GET' && ['/state', '/disks', '/prepare', '/backup'].includes(path) && r.headers.get('etag');
   if (etag) { seen[path] = { etag, out }; return structuredClone(out); }
   if (path === '/logout' || path === '/login') seen = {};
   return out;

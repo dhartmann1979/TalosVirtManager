@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Erzeugt die Bilder des Handbuchs aus der Demo: npm run demo, dann python3 tools/bilder.py. Braucht playwright und Pillow."""
-import asyncio, io, pathlib
+import asyncio, io, os, pathlib
 from PIL import Image
 from playwright.async_api import async_playwright
 OUT = pathlib.Path(__file__).parent.parent / 'docs/bilder'
 async def main():
     async with async_playwright() as p:
-        b = await p.chromium.launch(channel='chrome', args=['--no-sandbox', '--no-proxy-server'])
+        b = await p.chromium.launch(channel='chrome', env={**os.environ, 'LANGUAGE': 'de', 'LANG': 'de_DE.UTF-8'}, args=['--no-sandbox', '--no-proxy-server'])
         def save(png, name):
             im = Image.open(io.BytesIO(png)).convert('RGB').quantize(200, dither=Image.Dither.NONE); im.save(OUT / f'{name}.png', optimize=True)
         async def page(w=1200, h=800, **k):
-            c = await b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1.5, locale='de-DE', reduced_motion='reduce', permissions=['clipboard-read', 'clipboard-write'], **k)
+            c = await b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1.5, locale='de-DE', timezone_id='Europe/Berlin', reduced_motion='reduce', permissions=['clipboard-read', 'clipboard-write'], **k)
             pg = await c.new_page(); await pg.goto('http://127.0.0.1:8099/?demo'); await pg.wait_for_selector('.bar'); return pg
         async def go(pg, v): await pg.evaluate(f"location.hash='{v}'"); await pg.wait_for_timeout(700)
         async def shot(pg, name, sel=None, marks=()):
@@ -22,7 +22,7 @@ async def main():
         pg = await page(1200, 1010); await pg.wait_for_selector('.note.new'); await shot(pg, 'uebersicht', None, [['.note.new'], ['.stage .big'], ['.gauges'], ['.map .bar'], ['.two section'], ['.two section:nth-child(2)']])
         await pg.set_viewport_size({'width': 1200, 'height': 720}); await go(pg, 'vms'); await pg.wait_for_timeout(1500); await shot(pg, 'vms', None, [['#search'], ['.seg'], ['#tools .main'], ['.mon'], ['.tile .link', -6, 4], ['.tile:nth-child(4) .mon']])
         await pg.set_viewport_size({'width': 1200, 'height': 1330}); await pg.click('#tools [data-act=newVm]'); await pg.fill('#f-name', 'pc01'); await pg.click('label:has-text("Xfce")'); await pg.fill('#f-password', 'beispiel'); await shot(pg, 'vm-neu', '#form'); await pg.keyboard.press('Escape'); await pg.evaluate("document.getElementById('form').close()")
-        await pg.click('.link:has-text("fileserver")'); await pg.set_viewport_size({'width': 1200, 'height': 1080}); await shot(pg, 'vm-details', '#panel', [['#panel .db .row'], ['#panel .facts', 0, 2], ['#panel [data-act=resize]'], ['#panel [data-act=migrate]'], ['#panel [data-act=snapshot]'], ['#panel [data-act=delVm]']]); await pg.evaluate("document.getElementById('panel').close()")
+        await pg.click('.link:has-text("fileserver")'); await pg.set_viewport_size({'width': 1200, 'height': 1230}); await shot(pg, 'vm-details', '#panel', [['#panel .db .row'], ['#panel .facts', 0, 2], ['#panel [data-act=resize]'], ['#panel [data-act=migrate]'], ['#panel [data-act=snapshot]'], ['#panel [data-act=delVm]']]); await pg.evaluate("document.getElementById('panel').close()")
         await pg.set_viewport_size({'width': 1200, 'height': 760}); await pg.click('.tile:has-text("fileserver") .mon'); await pg.wait_for_timeout(2300); await pg.keyboard.type('admin\nx\nuptime\n', delay=15); await pg.wait_for_timeout(300); await shot(pg, 'konsole', None, [['.tab'], ['.ctools .seg'], ['[data-c=cad]'], ['[data-c=paste]'], ['[data-clip]'], ['[data-c=rewind]'], ['.ctools details:has([data-vm])'], ['.ctools details:has([data-c=shotcopy])'], ['[data-c=real]'], ['[data-c=full]'], ['[data-d=min]']])
         await pg.click('[data-c=paste]'); await pg.fill('#f-text', 'sudo apt install spice-vdagent'); await shot(pg, 'konsole-eintippen', '#form'); await pg.evaluate("document.getElementById('form').close()")
         await pg.click('[data-d=min]'); await pg.click('.tile:has-text("win-buero") .mon'); await pg.wait_for_timeout(800); await pg.click('.con:not([hidden]) [data-c=cad]'); await pg.keyboard.type('x\nNotiz aus der VM', delay=20); await pg.click('[data-d=split]'); await pg.wait_for_timeout(300); await pg.click('.con.front [data-clip] summary'); await shot(pg, 'konsole-nebeneinander'); await pg.click('.con.front [data-clip] summary')
@@ -36,6 +36,10 @@ async def main():
         await go(pg, 'speicher'); await pg.set_viewport_size({'width': 1200, 'height': 1180}); await shot(pg, 'laufwerke', None, [['.gauges'], ['.bay.system'], ['.bay.used'], ['.bay.free'], ['.bay.data']])
         await pg.click('.bay.data .btn.main'); await shot(pg, 'laufwerk-einbinden', '#form'); await pg.evaluate("document.getElementById('form').close()")
         await pg.click('.shelf .bay.used .btn'); await shot(pg, 'laufwerk-entfernen', '#form'); await pg.evaluate("document.getElementById('form').close()")
+        await pg.set_viewport_size({'width': 1200, 'height': 1130}); await go(pg, 'backup'); await shot(pg, 'backup', None, [['.stage .big'], ['.bkinfo>div'], ['.bkinfo>div:nth-child(2)'], ['tbody .link', -4, 2], ['[data-act=bkRun]'], ['tr:has(.status.off):last-child .status']])
+        await pg.click('[data-act=bkTarget]'); await pg.fill('#f-host', 'nas.example.com'); await pg.fill('#f-path', '/volume1/backup'); await shot(pg, 'backup-ziel', '#form'); await pg.evaluate("document.getElementById('form').close()")
+        await pg.click('[data-act=bkPlan]'); await shot(pg, 'backup-zeitplan', '#form'); await pg.evaluate("document.getElementById('form').close()")
+        await pg.click('.link:has-text("fileserver")'); await pg.set_viewport_size({'width': 1200, 'height': 900}); await shot(pg, 'backup-staende', '#panel'); await pg.click('#panel [data-act=bkRestore]'); await shot(pg, 'backup-wiederherstellen', '#form'); await pg.evaluate("document.getElementById('form').close(); document.getElementById('panel').close()")
         await go(pg, 'netzwerk'); await pg.set_viewport_size({'width': 1200, 'height': 860}); await shot(pg, 'netzwerk', None, [['#main section'], ['#main section:nth-child(2)']])
         await pg.click('#tools [data-act=newService]'); await pg.fill('#f-name', 'fileserver-ssh'); await shot(pg, 'freigabe-neu', '#form'); await pg.evaluate("document.getElementById('form').close()")
         await go(pg, 'einrichtung'); await pg.set_viewport_size({'width': 1200, 'height': 1180}); await shot(pg, 'einrichtung')

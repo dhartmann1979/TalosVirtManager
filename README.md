@@ -46,6 +46,7 @@ kubectl -n talos-virt-manager get secret talosvirtmanager-admin -o jsonpath='{.d
 - **Grafische Oberflächen:** Ubuntu und Debian auf Wunsch gleich mit Xfce oder GNOME, Zwischenablage in beide Richtungen (Text)
 - **Apps:** aus einem Image starten, skalieren, aktualisieren, neu starten, Protokolle
 - **Nodes:** Auslastung, sperren, räumen, neu starten, herunterfahren, Talos-Upgrade, Konfiguration ansehen und nach Prüfung ändern
+- **Backup:** VMs und Volumes nach Zeitplan auf NAS (NFS, SMB) oder S3 sichern und wiederherstellen, auch auf einem neuen Cluster
 - **Laufwerke:** nachgesteckte Platten erkennen und ohne Neustart einbinden, für Longhorn, local-path oder eigene Zwecke. Vor dem Ausbau Daten verschieben lassen
 - **Speicher und Netzwerk:** Volumes, Freigaben (Services), Webadressen (Ingress)
 

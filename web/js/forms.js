@@ -1,6 +1,6 @@
 // Formulare zum Anlegen und Ändern.
 import { api } from './api.js';
-import { h, field, check, picks, form, toast, icon, bytes, label } from './ui.js';
+import { h, field, check, picks, form, toast, icon, bytes, label, moment } from './ui.js';
 
 const GB = 2 ** 30;
 let S = () => ({}), reload = () => {};
@@ -159,6 +159,46 @@ export const removeDisk = (node, d) => {
     body: h`<p>${gone ? 'Die Platte steckt nicht mehr im Node. Steckst du sie wieder ein, startest du den Node danach neu, dann ist alles wieder da.' : lh ? 'Longhorn verschiebt zuerst alle Daten auf andere Platten. Das kann Stunden dauern und lässt sich abbrechen. Erst wenn alles sicher liegt, wird die Platte ausgehängt.' : 'Die Platte wird ausgehängt. Das geht nur, wenn nichts mehr darauf zugreift.'}</p>
       ${gone ? check('Die Platte ist verloren, trotzdem entfernen', 'force', false, 'Nötig, wenn dort noch Daten geführt werden. Daten ohne Kopie an anderer Stelle sind dann weg.') : check('Inhalt danach löschen', 'wipe', lh, 'Empfohlen, wenn du die Platte weitergibst oder neu verwendest.')}`,
     onSubmit: b => act('POST', `/disks/${node.name}/${v.name}/remove`, b, gone ? 'Eintrag wird entfernt' : 'Entfernen gestartet'),
+  });
+};
+export const backupTarget = t => form({
+  title: t.url ? 'Backup-Ziel ändern' : 'Backup-Ziel einrichten', submit: 'Ziel speichern',
+  body: h`<fieldset><legend>Wohin?</legend>${picks('kind', [['nfs', 'NAS über NFS', 'Synology, QNAP, TrueNAS'], ['smb', 'NAS über SMB', 'Windows-Freigabe'], ['s3', 'S3-Speicher', 'Online oder eigener Server'], ...(t.url ? [['none', 'Kein Ziel', 'Backups abschalten']] : [])], ['nfs', 'smb', 's3'].includes(t.kind) ? t.kind : 'nfs')}</fieldset>
+    <div data-for="nas"><div class="grid">${field('Server', 'host', { placeholder: 'nas.example.com', autocomplete: 'off' }, 'Name oder IP-Adresse')}<div data-for="nfs">${field('Freigegebener Pfad', 'path', { placeholder: '/volume1/backup', autocomplete: 'off' })}</div><div data-for="smb">${field('Freigabe', 'share', { placeholder: 'backup', autocomplete: 'off' })}</div></div></div>
+    <p class="note" data-for="nfs">Das NAS muss NFS 4 anbieten und allen Nodes Schreibzugriff geben. Klappt das Schreiben nicht, schalte dort die Einschränkung für den Benutzer „root“ ab (no_root_squash).</p>
+    <div data-for="smb"><div class="grid">${field('Benutzername', 'user', { autocomplete: 'off' })}${field('Passwort', 'password', { type: 'password', autocomplete: 'new-password' })}</div></div>
+    <div data-for="s3"><div class="stack2"><div class="grid">${field('Bucket', 'bucket', { autocomplete: 'off' }, 'Muss schon vorhanden sein')}${field('Region', 'region', { placeholder: 'eu-central-1', autocomplete: 'off' }, 'Bei eigenen Servern meist leer')}${field('Ordner', 'folder', { autocomplete: 'off' }, 'Optional')}</div>
+      ${field('Adresse des Anbieters', 'endpoint', { type: 'url', placeholder: 'https://s3.example.com' }, 'Leer lassen für Amazon AWS')}<div class="grid">${field('Zugriffsschlüssel', 'key', { autocomplete: 'off' }, 'Access Key')}${field('Geheimer Schlüssel', 'secret', { type: 'password', autocomplete: 'new-password' }, 'Secret Key')}</div>
+      <details><summary>Weitere Einstellungen</summary><div>${check('Bucket steht im Servernamen', 'hosted', false, 'Nur, wenn dein Anbieter das verlangt (virtual-hosted style).')}${field('Eigenes Zertifikat', 'cert', { rows: 3, class: 'code', spellcheck: 'false', placeholder: '-----BEGIN CERTIFICATE-----' }, 'Nur bei selbst erstelltem Zertifikat des Servers')}</div></details></div></div>
+    <p class="soft small" data-for="any">Die Backups sind nicht zusätzlich verschlüsselt. Wer Zugriff auf das Ziel hat, kann die Daten lesen. Nimm deshalb einen eigenen Zugang nur für Backups.${t.url && ' Bereits vorhandene Backups am alten Ziel bleiben dort liegen.'}</p><p class="note" data-for="none">Es werden keine Backups mehr erstellt. Vorhandene bleiben am Ziel liegen und sind wieder da, sobald du es erneut einrichtest.</p>`,
+  onOpen(f) { const sync = () => { const k = f.elements.kind.value, vis = { nas: k === 'nfs' || k === 'smb', nfs: k === 'nfs', smb: k === 'smb', s3: k === 's3', none: k === 'none', any: k !== 'none' }; f.querySelectorAll('[data-for]').forEach(e => { e.hidden = !vis[e.dataset.for]; }); }; f.addEventListener('change', sync); sync(); },
+  onSubmit: v => act('POST', '/backup/target', { ...v, path: v.kind === 'smb' ? v.share : v.path }, v.kind === 'none' ? 'Ziel entfernt' : 'Ziel gespeichert, Verbindung wird geprüft'),
+});
+export const backupPlan = b => {
+  const p = b.plan || { on: false, every: 'day', weekday: 0, time: '02:30', keep: 7, skip: [] }, can = b.items.filter(i => i.exists && !i.reason), tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  form({
+    title: 'Zeitplan', submit: 'Zeitplan speichern',
+    body: h`${check('Automatisch sichern', 'on', p.on || !b.plan)}
+      <fieldset><legend>Wann?</legend>${picks('every', [['day', 'Täglich', 'Empfohlen'], ['week', 'Wöchentlich', 'An einem festen Tag']], p.every)}<div class="grid">${field('Uhrzeit', 'time', { type: 'time', value: p.time }, `Zeitzone ${tz}`)}<div data-for="week">${field('Wochentag', 'weekday', { value: p.weekday, options: [1, 2, 3, 4, 5, 6, 0].map(d => [d, ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'][d]]) })}</div>${field('Stände behalten', 'keep', { type: 'number', min: 1, max: 365, value: p.keep }, 'Ältere automatische Backups werden gelöscht. Von Hand erstellte bleiben.')}</div></fieldset>
+      <fieldset><legend>Was?</legend><p class="soft small">Neue VMs und Volumes sind automatisch dabei.</p>${can.length ? can.map((i, n) => check(`${i.name}`, `i${n}`, !p.skip.includes(i.key), `${i.type === 'vm' ? 'VM' : 'Volume'}, ${i.ns}, ${bytes(i.size)}`)) : h`<p class="soft">Noch nichts vorhanden, was sich sichern lässt.</p>`}</fieldset>`,
+    onOpen(f) { const sync = () => { f.querySelector('[data-for=week]').hidden = f.elements.every.value !== 'week'; }; f.addEventListener('change', sync); sync(); },
+    // Abgewählte, die es gerade nicht gibt, bleiben abgewählt.
+    onSubmit: v => act('POST', '/backup/plan', { on: v.on, every: v.every, weekday: v.weekday, time: v.time, keep: v.keep, tz, skip: [...p.skip.filter(k => !can.some(i => i.key === k)), ...can.filter((_, n) => !v[`i${n}`]).map(i => i.key)] }, 'Zeitplan gespeichert'),
+  });
+};
+export const backupRestore = (i, set, s) => {
+  const vm = i.kind === 'vm', there = vm ? s.vms : s.volumes, taken = n => there.some(o => o.ns === i.ns && o.name === n), used = !vm && s.volumes.find(o => o.ns === i.ns && o.name === i.name)?.usedBy || [];
+  let free = i.name, k = 2; while (taken(free)) free = `${i.name.slice(0, 46)}-${k++}`;
+  form({
+    title: `${i.name} wiederherstellen`, submit: 'Wiederherstellen',
+    body: h`<p>Stand vom ${moment(set.at)}, ${bytes(set.size)}.</p>
+      ${!vm && taken(i.name) && h`<fieldset><legend>Wie?</legend>${picks('how', [['copy', 'Als neues Volume', 'Das bisherige bleibt'], ['replace', 'Bisheriges ersetzen', 'Heutiger Inhalt geht verloren']], 'copy')}</fieldset>`}
+      <div data-for="copy"><div class="grid">${field('Name', 'name', { value: free, maxlength: vm ? 50 : 63, autocomplete: 'off' }, taken(i.name) ? `„${i.name}“ gibt es noch und bleibt unverändert.` : undefined)}${spaces(i.ns)}</div></div>
+      <div data-for="replace">${used.length ? h`<p class="note bad">Das Volume wird von ${used.join(', ')} verwendet. Halte die App zuerst an: unter „Apps“ auf „Skalieren“ und 0 eingeben.</p>` : danger(`Der heutige Inhalt von „${i.name}“ wird gelöscht und durch den Stand aus dem Backup ersetzt.`, i.name)}</div>
+      ${vm && check('Danach starten', 'start', true, taken(i.name) ? 'Die Kopie enthält dieselben Dienste wie das Original. Schalte eine von beiden aus, wenn sie sich stören könnten.' : undefined)}
+      <p class="soft small">Wie lange es dauert, hängt von der Größe und der Verbindung zum Ziel ab.</p>`,
+    onOpen(f) { const sync = () => { const r = f.elements.how?.value === 'replace'; f.querySelectorAll('[data-for]').forEach(e => { e.hidden = (e.dataset.for === 'replace') !== r; }); }; f.addEventListener('change', sync); sync(); },
+    onSubmit: v => act('POST', '/backup/restore', v.how === 'replace' ? { id: set.id, ns: i.ns, name: i.name, replace: true, confirm: v.confirm } : { id: set.id, ns: v.ns, name: v.name, start: v.start }, 'Wiederherstellung gestartet'),
   });
 };
 export const changePassword = () => form({

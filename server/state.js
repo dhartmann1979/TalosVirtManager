@@ -103,7 +103,7 @@ export function build(r) {
       created: v.metadata.creationTimestamp,
       disks: (t.volumes || []).filter(x => x.dataVolume || x.persistentVolumeClaim).map(x => {
         const claim = x.dataVolume?.name || x.persistentVolumeClaim.claimName, dv = dvs[`${ns}/${claim}`], pvc = pvcs[`${ns}/${claim}`];
-        return { name: x.name, claim, size: qty(pvc?.status?.capacity?.storage || pvc?.spec.resources?.requests?.storage), phase: dv?.status?.phase, progress: /^[\d.]+%$/.test(dv?.status?.progress || '') ? parseFloat(dv.status.progress) : undefined };
+        return { name: x.name, claim, ...((t.domain.devices?.disks || []).some(d => d.name === x.name && d.cdrom) && { iso: true }), size: qty(pvc?.status?.capacity?.storage || pvc?.spec.resources?.requests?.storage), phase: dv?.status?.phase, progress: /^[\d.]+%$/.test(dv?.status?.progress || '') ? parseFloat(dv.status.progress) : undefined };
       }),
       snapshots: (r.snapshots || []).filter(s => s.metadata.namespace === ns && s.spec.source.name === name)
         .map(s => ({ name: s.metadata.name, ready: Boolean(s.status?.readyToUse), error: s.status?.error?.message, created: s.metadata.creationTimestamp }))
@@ -119,10 +119,12 @@ export function build(r) {
   const classes = r.classes.map(c => ({
     name: c.metadata.name, provisioner: c.provisioner, expandable: Boolean(c.allowVolumeExpansion),
     default: c.metadata.annotations?.['storageclass.kubernetes.io/is-default-class'] === 'true', forVms: c.metadata.annotations?.['storageclass.kubevirt.io/is-default-virt-class'] === 'true',
+    ...(c.volumeBindingMode === 'WaitForFirstConsumer' && { late: true }),
     migratable: c.parameters?.migratable === 'true', managed: c.metadata.labels?.['app.kubernetes.io/managed-by'] === 'talosvirtmanager',
   }));
   const volumes = r.pvcs.map(p => ({
-    ns: p.metadata.namespace, name: p.metadata.name, system: isSystem(p.metadata.namespace), phase: p.status?.phase, class: p.spec.storageClassName,
+    ns: p.metadata.namespace, name: p.metadata.name, system: isSystem(p.metadata.namespace), phase: p.status?.phase, class: p.spec.storageClassName, pv: p.spec.volumeName,
+    ...(/^prime-[0-9a-f-]{36}|-scratch$/.test(p.metadata.name) && { temporary: true }),
     size: qty(p.status?.capacity?.storage || p.spec.resources?.requests?.storage), shared: (p.spec.accessModes || []).includes('ReadWriteMany'),
     expandable: classes.find(c => c.name === p.spec.storageClassName)?.expandable || false,
     usedBy: [...(usedBy[`${p.metadata.namespace}/${p.metadata.name}`] || [])], created: p.metadata.creationTimestamp,

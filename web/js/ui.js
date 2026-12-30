@@ -16,6 +16,7 @@ const P = {
   setup: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   out: '<path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
   clip: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 11h6M9 15h4"/>', cam: '<path d="M4 8h4l1.5-3h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.2"/>', keys: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7.5 14h9"/>', paste: '<path d="M5 5h14M12 5v14M9 19h6"/>',
+  safe: '<path d="M12 3 5 5.8v5.7c0 4.3 2.9 7.6 7 9.5 4.1-1.9 7-5.2 7-9.5V5.8z"/><path d="M12 15.5v-6M9.3 12 12 9.3l2.7 2.7"/>',
   back: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.8"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/>', win: '<path d="M10 5H4v15h15v-6M14 4h6v6M20 4l-9 9"/>', min: '<path d="m6 10 6 6 6-6"/>', split: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M12 5v14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>', text: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m7 9 3 3-3 3M13 15h4"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>', stop: '<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>', again: '<path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/>', pause: '<path d="M8 5v14M16 5v14"/>',
 };
@@ -30,6 +31,8 @@ export function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000, r = new Intl.RelativeTimeFormat('de', { numeric: 'auto' });
   return !(s >= 0 || s < 0) ? '' : s < 60 ? 'gerade eben' : s < 3600 ? r.format(-Math.round(s / 60), 'minute') : s < 86400 ? r.format(-Math.round(s / 3600), 'hour') : r.format(-Math.round(s / 86400), 'day');
 }
+const dtf = new Intl.DateTimeFormat('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+export const moment = t => { const d = new Date(t); return Number.isNaN(d.getTime()) ? '' : `${dtf.format(d)} Uhr`; };
 export const status = ([cls, text]) => h`<span class="status ${cls}">${text}</span>`;
 
 export function toast(text, bad) {

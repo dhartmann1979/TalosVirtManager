@@ -7,6 +7,7 @@ import * as talos from './talos.js';
 import * as jobs from './jobs.js';
 import * as prepare from './prepare.js';
 import * as disks from './disks.js';
+import * as backup from './backup.js';
 import { screenshot } from './console.js';
 import { changePassword } from './auth.js';
 
@@ -20,6 +21,7 @@ async function ensureClip(ns) {
   const c = m.clipConfig(ns);
   await post(url('configmap', ns), c).catch(e => { if (e.status !== 409) throw e; return merge(url('configmap', ns, m.CLIP), { data: c.data }); });
 }
+backup.useClip(ensureClip);
 async function ensureNamespace(ns) {
   await post(url('namespace'), { apiVersion: 'v1', kind: 'Namespace', metadata: { name: m.name(ns, 'Bereich'), labels: m.MANAGED } })
     .catch(e => { if (e.status !== 409) throw e; });
@@ -152,6 +154,15 @@ export const routes = {
   'POST /disks/:node/:dev/wipe': (p, b) => disks.wipe(p.node, p.dev, b),
   'POST /disks/:node/:name/remove': (p, b) => disks.remove(p.node, p.name, b),
   'POST /jobs/:id/cancel': p => jobs.cancel(p.id),
+
+  // Backup
+  'GET /backup': () => backup.overview(),
+  'POST /backup/target': (p, b) => backup.setTarget(b),
+  'POST /backup/plan': (p, b) => backup.setPlan(b),
+  'POST /backup/sync': () => backup.sync(),
+  'POST /backup/run': async (p, b) => { await backup.run({ type: b.type, ns: b.ns, name: b.name }); return {}; },
+  'POST /backup/restore': async (p, b) => { await backup.restore(b); return {}; },
+  'DELETE /backup/sets/:id': p => backup.remove(p.id),
 
   // Speicher und Netzwerk
   'POST /volumes': async (p, b) => { const o = m.volume(b); await ensureNamespace(b.ns); return post(url('volume', b.ns), o); },

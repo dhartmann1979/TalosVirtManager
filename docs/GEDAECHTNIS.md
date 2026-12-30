@@ -2,9 +2,27 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Backup (30.12.2026, Version 0.6.0)
+
+Auftrag des Nutzers: Backup und Wiederherstellung auf NAS oder S3.
+
+- **Longhorn überträgt, die App bündelt.** `server/backup.js` erstellt je Festplatte einen Longhorn-`Snapshot` und ein `Backup` am Ziel `default`. Es werden nur geänderte Blöcke übertragen. Zusammengehörige Backups tragen dieselbe Kennung (`talosvirtmanager.io/set`).
+- **Die VM steckt mit im Backup:** ihre Einstellungen liegen komprimiert im Label `talosvirtmanager.io/def`. Longhorn schreibt Labels mit auf das Ziel, deshalb klappt die Wiederherstellung auch auf einem neuen Cluster. Zugangsdaten aus cloud-init kommen nie hinein.
+- **Backups gelten als nicht vertrauenswürdig:** Wer auf das NAS schreiben darf, soll damit nichts im Cluster starten. Fremde Hooks und `hostDisk` werden beim Wiederherstellen verworfen.
+- **Sauberer Stand:** Mit Gast-Agent hält die App das Dateisystem über `freeze` höchstens eine Minute an. Ohne Agent entspricht der Stand dem nach einem Stromausfall.
+- **Eigener Zeitplan statt Longhorn-`RecurringJob`:** Nur so lassen sich alle Platten einer VM gemeinsam und samt Einstellungen sichern. Er liegt in der ConfigMap `talosvirtmanager-backup`. Fällig ist, was seit dem letzten Termin kein eigenes Backup hat. Dadurch holt die App Verpasstes nach, auch nach einem Neustart. Höchstens drei Versuche je Termin.
+- **Aufgeräumt** werden nur automatische Backups des eigenen Clusters (Kennung: UID von `kube-system`) und fehlgeschlagene, auf die ein gelungenes folgte. Zwei Cluster können sich ein Ziel teilen.
+- **Wiederherstellen** läuft über `VolumeSnapshotContent` mit `bak://VOLUME/BACKUP` und **`deletionPolicy: Retain`**. Mit `Delete` würde das Aufräumen das Backup auf dem Ziel löschen.
+- **cloud-init nach dem Wiederherstellen:** neutrale Daten ohne Benutzer. Firmware-UUID und MAC-Adresse bleiben gleich, damit cloud-init und das Netzwerk der VM nichts Neues erkennen.
+- **Zugangsdaten zum Ziel** liegen im Secret `longhorn-system/talosvirtmanager-backup`. Die App darf es nur anlegen und löschen, nicht lesen. Deshalb fragt das Formular sie bei jeder Änderung neu ab.
+- Ein anderes oder leeres Ziel entfernt nur die Einträge im Cluster, nie Dateien auf dem Ziel (im Quellcode von Longhorn 1.13.1 geprüft).
+- Talos hat NFS 4 und SMB fest im Kernel.
+- Grenzen: nur Volumes in Longhorn, ISO-Dateien bleiben draußen, die Backups sind nicht zusätzlich verschlüsselt, Einstellungen von Apps werden nicht gesichert.
+- **Geprüft:** ganzer Ablauf gegen einen kube-apiserver 1.36 mit nachgestelltem Longhorn, alle Objekte gegen die echten Definitionen von Longhorn 1.13.1 und Snapshot-Controller, Verhalten im Quellcode von Longhorn nachgelesen. **Noch nicht geprüft:** echtes Longhorn mit echtem NAS oder S3, Start einer wiederhergestellten VM.
+
 ## Handbuch (30.12.2026)
 
-Auf Wunsch des Nutzers im Repo: `docs/HANDBUCH.md` mit Bildern in `docs/bilder/`. Die Bilder entstehen automatisch aus der Demo (`tools/bilder.py`), samt nummerierter Marken. Die Reihenfolge der Marken im Skript muss zu den nummerierten Listen im Handbuch passen. Reine Doku-Änderungen lösen keinen Image-Bau aus.
+Auf Wunsch des Nutzers im Repo: `docs/HANDBUCH.md` mit Bildern in `docs/bilder/`. Die Bilder entstehen automatisch aus der Demo (`tools/bilder.py`), samt nummerierter Marken. Die Reihenfolge der Marken im Skript muss zu den nummerierten Listen im Handbuch passen. **Vorgabe des Nutzers: Handbuch, Bilder und Gedächtnis werden bei jeder Änderung im selben Commit aktualisiert.** Reine Doku-Änderungen lösen keinen Image-Bau aus.
 
 ## Abhängigkeiten und Härtung (30.12.2026, Version 0.5.0)
 
@@ -112,5 +130,5 @@ Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit
 ## Offene Punkte
 - Test auf echtem Talos-Cluster
 - VMs direkt ins Netzwerk hängen (Multus, Bridge), bisher nur Pod-Netz mit Freigaben
-- Zusätzliche Festplatten an VMs, Backup auf externen Speicher
+- Zusätzliche Festplatten an VMs
 - Kubernetes-Upgrade über die Oberfläche

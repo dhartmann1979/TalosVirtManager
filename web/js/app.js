@@ -1,10 +1,11 @@
 import { api, demo } from './api.js';
-import { h, $, put, icon, status, bytes, num, ago, label, toast, confirm, form, showText } from './ui.js';
+import { h, $, put, icon, status, bytes, num, ago, moment, label, toast, confirm, form, showText } from './ui.js';
 import * as F from './forms.js';
 import * as C from './console.js';
 
 let grid = true; try { grid = localStorage.getItem('tvm-vms') !== 'liste'; } catch { /* ohne Speicher: Kacheln */ }
 let R = null, rAt = 0; // Stand der Node-Vorbereitung
+let B = null, bAt = 0, bBusy = false; // Backups
 let D = null, dAt = 0, dBusy = false, dKey = ''; // Laufwerke, seltener geladen als der Rest
 let S, view = '', panel = null, panelKey = '', last = '', showSystem = false, offline = false;
 const { act } = F;
@@ -50,8 +51,21 @@ function problems() {
   for (const a of S.apps) { const s = appStatus(a); if (s[0] === 'bad') p.push([s, `App ${a.name}`, a.problem?.message, open('app', a)]); }
   for (const v of S.volumes) if (v.phase === 'Lost' || (v.phase === 'Pending' && v.usedBy.length && Date.now() - new Date(v.created) > 300_000)) p.push([volStatus(v), `Volume ${v.name}`, 'Prüfe die Speicherklasse.', open('volume', v)]);
   for (const { n, d } of drives()) if (['missing', 'failed', 'stale'].includes(d.state) || d.volume?.use.problem) p.push([DRIVE[d.state](d), `Laufwerk ${d.volume.name} in ${n.name}`, d.volume.error || d.volume.use.problem, null]);
+  if (B?.target?.url && !B.target.ready && B.target.synced) p.push([['bad', 'Nicht erreichbar'], 'Backup-Ziel', B.target.error, '#backup']);
+  for (const i of B?.items || []) if (i.exists && bkFailed(i)) p.push([['bad', 'Fehlgeschlagen'], `Backup von ${i.name}`, i.sets[0].error, open('backup', i)]);
   return p;
 }
+// Backups
+const good = i => i.sets.find(s => s.state === 'done'), bkFailed = i => ['bad', 'partial'].includes(i.sets[0]?.state);
+const bkJob = i => S.jobs.find(j => j.status === 'running' && /^(Backup|Wiederherstellung)$/.test(j.title) && j.node === `${i.kind === 'vm' ? 'VM' : 'Volume'} ${i.name} (${i.ns})`);
+function bkStatus(i) {
+  const run = i.sets.find(s => s.state === 'running'), j = bkJob(i), g = good(i);
+  if (run) return ['busy', `Wird gesichert, ${run.progress} %`]; if (j) return ['busy', j.title === 'Backup' ? 'Wird gesichert' : 'Wird wiederhergestellt'];
+  if (!i.exists) return ['off', 'Nicht im Cluster']; if (bkFailed(i)) return ['bad', 'Fehlgeschlagen']; if (g) return ['ok', 'Gesichert']; return i.reason ? ['off', 'Nicht möglich'] : ['warn', 'Noch kein Backup'];
+}
+const KIND = { nfs: 'NAS über NFS', smb: 'NAS über SMB', s3: 'S3-Speicher', azure: 'Azure' }, DAYS = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+const planText = p => `${p.every === 'week' ? `${DAYS[p.weekday]}s` : 'Täglich'} um ${p.time} Uhr`;
+const where = u => u.replace(/^\w+:\/\//, '').replace(/^([^@/]+)@([^/]+)\/(.*)$/, (_, b, r, f) => `${b}${f ? `/${f.replace(/\/$/, '')}` : ''}`);
 const drives = () => (D?.nodes || []).flatMap(n => n.disks.map(d => ({ n, d })));
 const hiddenDrives = () => { try { return JSON.parse(localStorage.getItem('tvm-laufwerke') || '[]'); } catch { return []; } };
 const driveKey = (n, d) => `${n.name}/${d.serial || d.dev}`;
@@ -104,7 +118,7 @@ const VIEWS = {
   })}<span class="free">${bytes(Math.max(0, n.mem.total - reserved))} frei</span></div></div>`;
   })}<p class="key"><span style="--c:var(--blue)">VMs</span><span style="--c:#00804a">Apps</span><span style="--c:#5a7682">System</span>Breite = reservierter Arbeitsspeicher</p></div></div>
       ${jobs.length > 0 && jobList(jobs)}
-      <div class="two"><section><h2>${bad.length ? 'Braucht Aufmerksamkeit' : 'Alles in Ordnung'}</h2>${bad.length ? h`<ul class="list">${bad.map(([s, t, m, o]) => h`<li><div><b>${t}</b><br>${status(s)}${m && h`<br><span class="soft small">${m}</span>`}</div>${o ? h`<button class="btn" data-open="${o}">Ansehen</button>` : h`<a class="btn" href="#speicher">Ansehen</a>`}</li>`)}</ul>` : h`<p class="soft">Keine VM, App oder Node meldet ein Problem.</p>`}</section>
+      <div class="two"><section><h2>${bad.length ? 'Braucht Aufmerksamkeit' : 'Alles in Ordnung'}</h2>${bad.length ? h`<ul class="list">${bad.map(([s, t, m, o]) => h`<li><div><b>${t}</b><br>${status(s)}${m && h`<br><span class="soft small">${m}</span>`}</div>${o && o[0] !== '#' ? h`<button class="btn" data-open="${o}">Ansehen</button>` : h`<a class="btn" href="${o || '#speicher'}">Ansehen</a>`}</li>`)}</ul>` : h`<p class="soft">Keine VM, App oder Node meldet ein Problem.</p>`}</section>
       <section><h2>Letzte Warnungen</h2>${S.events.length ? h`<ul class="list">${S.events.slice(0, 5).map(e => h`<li><div><b>${e.name}</b> <span class="soft small">${ago(e.at)}</span><br><span class="small">${e.message}</span></div></li>`)}</ul>` : h`<p class="soft">Keine Warnungen in der letzten Stunde.</p>`}</section></div>`;
     },
   },
@@ -151,6 +165,25 @@ const VIEWS = {
       return h`${drivesView()}${jobs.length > 0 && jobList(jobs)}
       <h2>Volumes</h2>${all.length === 0 ? empty('Noch kein Volume', 'Volumes entstehen automatisch mit jeder VM oder App, die Speicher braucht. Du kannst sie auch einzeln anlegen.', btn('newVolume', 'Volume anlegen', { cls: 'main' })) : list.length ? cells(['Name', 'Status', 'Größe', 'Verwendet von', 'Speicherklasse'], list.map(v => h`<tr data-open="${open('volume', v)}"><td><div class="nm">${chip('disk')}<div>${link('volume', v)}<br><span class="soft small">${v.ns}</span></div></div></td>${td('Status', status(volStatus(v)))}${td('Größe', bytes(v.size))}${td('Verwendet von', v.usedBy.join(', ') || h`<span class="soft">Niemandem</span>`)}${td('Klasse', v.class || '–')}</tr>`)) : nothing()}
       <section><h2>Speicherklassen</h2>${S.classes.length ? h`<ul class="list">${S.classes.map(c => h`<li><div><b>${c.name}</b>${c.default && ' (Standard)'}<br><span class="soft small">${c.provisioner}, ${c.expandable ? 'Volumes lassen sich vergrößern' : 'feste Größe'}</span></div></li>`)}</ul>` : h`<p class="note bad">Keine Speicherklasse vorhanden. <a href="#einrichtung">Zur Einrichtung</a></p>`}</section>`;
+    },
+  },
+  backup: {
+    title: 'Backup', icon: 'safe', count: () => B?.items.filter(i => i.exists && bkFailed(i)).length || '', tools: () => B?.target?.url && h`${btn('bkTarget', 'Ziel ändern')}${btn('bkPlan', 'Zeitplan')}`,
+    render() {
+      if (!B) return h`<div class="stage"><p class="soft">Backups werden gelesen …</p></div>`;
+      if (B.failed) return h`<p class="note bad">Die Backups lassen sich gerade nicht lesen: ${B.failed}</p>`;
+      if (!B.longhorn) return empty('Backups brauchen Longhorn', 'Longhorn überträgt die Festplatten auf dein NAS oder in den S3-Speicher. Der Installer richtet es ein, wenn es noch keinen Speicher im Cluster gibt.', h`<a class="btn main" href="#einrichtung">Zur Einrichtung</a>`);
+      const t = B.target; if (!t.url) return empty('Noch kein Ziel für Backups', 'Sichere VMs und Volumes auf ein NAS in deinem Netz oder in einen S3-Speicher. Nach einem Ausfall stellst du sie von dort wieder her, auch auf einem neuen Cluster.', btn('bkTarget', 'Ziel einrichten', { cls: 'main' }));
+      const can = B.items.filter(i => i.exists && !i.reason), ok = can.filter(good).length, open2 = can.length - ok, list = B.items.filter(i => match(i.name, i.ns, bkStatus(i)[1])).sort((a, b) => b.exists - a.exists || (a.kind > b.kind) - (a.kind < b.kind) || a.name.localeCompare(b.name)), jobs = recentJobs().filter(j => /^(Backup|Wiederherstellung)$/.test(j.title));
+      return h`<div class="stage bk"><div class="top"><h2 class="big">${!t.ready ? t.synced || t.error ? 'Das Backup-Ziel antwortet nicht' : 'Das Backup-Ziel wird geprüft' : !can.length ? 'Noch nichts zu sichern' : open2 === 0 ? 'Alles ist gesichert' : open2 === 1 ? 'Eins ist noch ohne Backup' : `${open2} sind noch ohne Backup`}</h2>
+        <div class="gauges">${gauge(can.length ? ok / can.length * 100 : 0, `${ok} von ${can.length}`, 'gesichert', '#2fb57c')}</div></div>
+        <div class="bkinfo"><div><b>Ziel</b>${status(t.ready ? ['ok', KIND[t.kind] || 'Verbunden'] : t.synced || t.error ? ['bad', 'Nicht erreichbar'] : ['busy', 'Wird geprüft'])}<span class="soft small">${where(t.url)}</span></div>
+        <div><b>Zeitplan</b>${status(B.plan?.on ? ['ok', planText(B.plan)] : ['off', 'Aus'])}<span class="soft small">${B.plan?.on ? `Nächstes Mal am ${moment(B.next)}. Je VM oder Volume bleiben ${B.plan.keep} Stände.` : 'Backups laufen nur, wenn du sie startest.'}</span></div></div>
+        ${!t.ready && t.error && h`<p class="small">Meldung von Longhorn: ${t.error}</p>`}</div>
+      ${t.ready && !B.plan?.on && can.length > 0 && h`<div class="note new">${chip('safe')}<div><b>Automatisch sichern</b><br>Mit einem Zeitplan läuft das Backup jede Nacht von selbst.</div>${btn('bkPlan', 'Zeitplan einrichten')}</div>`}
+      ${jobs.length > 0 && jobList(jobs)}
+      ${!B.items.length ? empty('Noch keine VM und kein Volume', 'Sobald es etwas zu sichern gibt, erscheint es hier.') : list.length ? cells(['Name', 'Status', 'Letztes Backup', 'Stände', 'Größe', ''], list.map(i => { const g = good(i), id = open('backup', i); return h`<tr data-open="${id}"><td><div class="nm">${chip(i.kind === 'vm' ? 'vm' : 'disk')}<div>${link('backup', i)}<br><span class="soft small">${i.kind === 'vm' ? 'VM' : 'Volume'}, ${i.ns}</span></div></div></td>${td('Status', status(bkStatus(i)))}${td('Letztes Backup', g ? h`${ago(g.at)}` : i.reason ? h`<span class="soft small">${i.reason}</span>` : '–')}${td('Stände', String(i.sets.filter(s => s.state === 'done').length))}${td('Größe', h`<span class="nb">${bytes(i.size)}</span>`)}<td class="acts"><div class="row">${i.exists && !i.reason && h`<button class="btn" data-act="bkRun" data-id="${id}" ${!t.ready || bkStatus(i)[0] === 'busy' ? h`disabled` : ''}>Jetzt sichern</button>`}</div></td></tr>`; })) : nothing()}
+      <div class="row">${btn('bkSync', 'Ziel neu einlesen', { off: !t.ready })}</div>${B.foreign > 0 && h`<p class="soft small">Auf dem Ziel liegen ${B.foreign} weitere Backups, die nicht von dieser App stammen.</p>`}`;
     },
   },
   netzwerk: {
@@ -202,7 +235,7 @@ function reach(s) {
 // Detailbereich
 const facts = rows => h`<dl class="facts">${rows.filter(r => r && r[1] !== undefined && r[1] !== '').map(([k, v]) => h`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`;
 const lookup = { vm: 'vms', app: 'apps', node: 'nodes', volume: 'volumes', service: 'services', ingress: 'ingresses' };
-function find(id) { const [type, ns, name, kind] = id.split('|'); return [type, S[lookup[type]]?.find(o => o.name === name && (type === 'node' || o.ns === ns) && (!kind || o.kind === kind))]; }
+function find(id) { const [type, ns, name, kind] = id.split('|'); return [type, (type === 'backup' ? B?.items : S[lookup[type]])?.find(o => o.name === name && (type === 'node' || o.ns === ns) && (!kind || o.kind === kind))]; }
 const DETAIL = {
   vm(v) {
     const on = v.status === 'Running', off = v.status === 'Stopped';
@@ -213,6 +246,7 @@ const DETAIL = {
       ${on && !v.migratable && h`<p class="soft small">Umzug im laufenden Betrieb geht nur, wenn alle Festplatten auf mehreren Nodes gleichzeitig nutzbar sind.</p>`}
       <section><h2>Festplatten</h2><ul class="list">${v.disks.map(d => h`<li><div><b>${d.claim}</b><br><span class="soft small">${bytes(d.size)}${d.progress !== undefined && d.phase !== 'Succeeded' ? `, Abbild lädt: ${Math.round(d.progress)} %` : ''}</span></div></li>`)}</ul></section>
       ${S.setup.snapshots && h`<section><h2>Snapshots</h2>${v.snapshots.length ? h`<ul class="list">${v.snapshots.map(s => h`<li><div><b>${s.name}</b><br>${s.error ? h`<span class="err small">${s.error}</span>` : h`<span class="soft small">${s.ready ? ago(s.created) : 'Wird erstellt'}</span>`}</div><button class="btn" data-act="restore" data-id="${s.name}" ${!off || !s.ready ? h`disabled title="Dafür muss die VM ausgeschaltet sein"` : ''}>Zurücksetzen</button><button class="btn icon bad" data-act="delSnap" data-id="${s.name}" aria-label="Snapshot ${s.name} löschen">${icon('x')}</button></li>`)}</ul>` : h`<p class="soft">Noch kein Snapshot.</p>`}<p style="margin-top:12px">${btn('snapshot', 'Snapshot anlegen')}</p></section>`}
+      ${S.setup.longhorn && B?.longhorn && (() => { const i = B.items.find(x => x.kind === 'vm' && x.ns === v.ns && x.name === v.name), g = i && good(i); return h`<section><h2>Backup</h2><p class="soft">${!B.target.url ? h`Noch kein Ziel eingerichtet. <a href="#backup">Backup einrichten</a>` : !i ? 'Wird gleich angezeigt.' : g ? `Zuletzt ${ago(g.at)} auf ${KIND[B.target.kind] || 'das Ziel'} gesichert.` : i.reason || 'Noch kein Backup.'}</p>${B.target.url && i && h`<p style="margin-top:12px"><button class="btn" data-open="${open('backup', i)}">Backups ansehen</button></p>`}</section>`; })()}
       <div class="row">${btn('yaml', 'YAML anzeigen')}${btn('delVm', 'VM löschen', { cls: 'bad' })}</div>`];
   },
   app(a) {
@@ -233,9 +267,16 @@ const DETAIL = {
   },
   volume: v => [volStatus(v), h`${facts([['Größe', bytes(v.size)], ['Verwendet von', v.usedBy.join(', ') || 'Niemandem'], ['Speicherklasse', v.class], ['Zugriff', v.shared ? 'Von mehreren Nodes gleichzeitig' : 'Von einem Node'], ['Angelegt', ago(v.created)]])}
     <div class="row">${btn('grow', 'Vergrößern', { off: !v.expandable || v.phase !== 'Bound', title: v.expandable ? '' : 'Die Speicherklasse erlaubt kein Vergrößern.' })}${btn('yaml', 'YAML anzeigen')}${btn('delVolume', 'Volume löschen', { cls: 'bad', off: v.usedBy.length > 0, title: v.usedBy.length ? 'Wird noch verwendet' : '' })}</div>`],
+  backup(i) {
+    const t = B.target, busy = bkStatus(i)[0] === 'busy';
+    return [bkStatus(i), h`${i.exists && !i.reason && h`<div class="row">${btn('bkRun', 'Jetzt sichern', { ic: 'safe', cls: 'main', off: !t.ready || busy })}</div>`}
+      ${i.reason && h`<p class="note">Lässt sich nicht sichern: ${i.reason}</p>`}${!i.exists && h`<p class="note">Das gibt es in diesem Cluster nicht mehr. Du kannst es aus einem Backup wiederherstellen.</p>`}${!t.ready && h`<p class="note bad">Das Backup-Ziel ist gerade nicht erreichbar.</p>`}
+      ${facts([['Art', i.kind === 'vm' ? 'VM mit allen Festplatten und Einstellungen' : 'Volume'], ['Größe', bytes(i.size)], ['Automatisch', i.exists && !i.reason ? i.planned ? planText(B.plan) : 'Nein' : undefined]])}
+      <section><h2>Stände</h2>${i.sets.length ? h`<ul class="list">${i.sets.map(s => h`<li><div><b>${moment(s.at)}</b><br>${s.state === 'done' ? h`<span class="soft small">${s.by === 'auto' ? 'Automatisch' : 'Von Hand'}${s.foreign ? ', aus einem anderen Cluster' : ''}, ${bytes(s.size)}</span>` : status(s.state === 'running' ? ['busy', `Wird übertragen, ${s.progress} %`] : s.state === 'deleting' ? ['busy', 'Wird gelöscht'] : ['bad', s.state === 'partial' ? 'Unvollständig' : 'Fehlgeschlagen'])}${s.error && h`<br><span class="small">${s.error}</span>`}</div>${s.state === 'done' && h`<button class="btn" data-act="bkRestore" data-id="${s.id}" ${!t.ready ? h`disabled` : ''}>Wiederherstellen</button>`}${['done', 'bad', 'partial'].includes(s.state) && h`<button class="btn icon bad" data-act="bkDelete" data-id="${s.id}" aria-label="Backup vom ${moment(s.at)} löschen" ${!t.ready ? h`disabled` : ''}>${icon('x')}</button>`}</li>`)}</ul>` : h`<p class="soft">Noch kein Backup.</p>`}</section>`];
+  },
   service: s => [null, h`${facts([['Führt zu', s.targets.join(', ') || 'Keinem bekannten Ziel'], ['Adresse', reach(s).map(x => h`<div>${x}</div>`)], ['Im Cluster', s.ip], ['Ports', s.ports.map(p => h`<div>${p.port} zu ${p.target}, ${p.protocol}</div>`)], ['Angelegt', ago(s.created)]])}<div class="row">${btn('yaml', 'YAML anzeigen')}${btn('delService', 'Freigabe löschen', { cls: 'bad', off: s.system })}</div>`],
 };
-const VIEWS_ICON = { vm: 'vm', app: 'app', node: 'node', volume: 'disk', service: 'net' };
+const VIEWS_ICON = { vm: 'vm', app: 'app', node: 'node', volume: 'disk', service: 'net', backup: 'safe' };
 function drawPanel() {
   if (!panel) return;
   const [type, o] = find(panel);
@@ -257,7 +298,7 @@ function draw() {
   if (id !== view) { view = id; last = ''; $('search').value = ''; scrollTo(0, 0); }
   document.title = `${v.title} – TalosVirtManager`; $('title').textContent = v.title; $('search').hidden = Boolean(v.nosearch);
   const nav = String(h`<div class="brand"><img src="icon.svg" alt="">TalosVirtManager</div>${Object.entries(VIEWS).map(([k, x]) => h`<a href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.nav || x.title}<span class="count">${x.count?.()}</span></a>`)}<div class="grow"></div>${demo ? h`<p class="foot2">Demo mit Beispieldaten</p>` : h`<button data-act="logout">${icon('out')}Abmelden</button>`}`);
-  if ($('nav').dataset.k !== nav) { $('nav').dataset.k = nav; $('nav').innerHTML = nav; }
+  if ($('nav').dataset.k !== nav) { $('nav').dataset.k = nav; $('nav').innerHTML = nav; if ($('nav').scrollWidth > $('nav').clientWidth) $('nav').querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
   const out = String(h`${offline && h`<p class="note bad">${offline} Angezeigt wird der letzte bekannte Stand.</p>`}${v.render()}${v.system && h`<label class="check"><input type="checkbox" id="sys" ${showSystem ? h`checked` : ''}><span>Systemdienste anzeigen</span></label>`}`);
   if (out !== last) { const f = focusKey($('main')); last = out; $('main').innerHTML = out; put($('tools'), v.tools?.()); refocus($('main'), f); C.paintShots(); if (id === 'vms') C.refreshShots(); }
   drawPanel(); C.sync();
@@ -271,11 +312,17 @@ async function load() {
   }
   if (solo) { document.title = `${solo[2]} – Konsole`; if (!soloOpen) { soloOpen = true; C.openConsole({ ns: solo[1], name: solo[2] }, solo[3], true); } return C.sync(); }
   // Sobald eine Aktion beginnt oder endet, sofort neu lesen.
-  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); dKey = key; loadPrepare(); draw();
+  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); loadBackup(key !== dKey || location.hash === '#backup'); dKey = key; loadPrepare(); draw();
 }
 async function loadPrepare() {
   if (!S?.setup.talosReady || Date.now() - rAt < (R?.rollout?.state === 'running' || location.hash === '#einrichtung' ? 8000 : 60_000)) return;
   rAt = Date.now(); try { R = await api('GET', '/prepare'); draw(); } catch { /* nächster Versuch folgt */ }
+}
+async function loadBackup(force) {
+  if (bBusy || !S?.setup.longhorn && B || (!force && Date.now() - bAt < 60_000)) return;
+  bBusy = true; bAt = Date.now();
+  try { B = await api('GET', '/backup'); B.items.forEach(i => { i.kind = i.type; }); } catch (e) { if (!B) B = { failed: e.message, items: [] }; } finally { bBusy = false; }
+  draw();
 }
 async function loadDrives(force) {
   const due = S?.jobs.some(j => /^Platte/.test(j.title) && j.status === 'running') ? 5000 : location.hash === '#speicher' ? 10_000 : 60_000;
@@ -340,6 +387,9 @@ const ACT = {
   delVolume: v => confirm(`${v.name} löschen?`, 'Alle Daten auf dem Volume gehen verloren.', 'Volume löschen', () => act('DELETE', `/volumes/${v.ns}/${v.name}`, null, 'Volume gelöscht'), { typed: v.name }),
   delService: s => confirm(`Freigabe ${s.name} löschen?`, 'Die Adresse ist danach nicht mehr erreichbar.', 'Freigabe löschen', () => act('DELETE', `/services/${s.ns}/${s.name}`, null, 'Freigabe gelöscht')),
   delIngress: i => confirm(`Webadresse ${i.rules[0]?.host} löschen?`, 'Die App selbst bleibt erhalten.', 'Webadresse löschen', () => act('DELETE', `/ingresses/${i.ns}/${i.name}`, null, 'Webadresse gelöscht')),
+  bkTarget: () => F.backupTarget(B.target), bkPlan: () => F.backupPlan(B), bkSync: () => act('POST', '/backup/sync', {}, 'Ziel wird neu eingelesen'),
+  bkRun: i => act('POST', '/backup/run', { type: i.kind, ns: i.ns, name: i.name }, `Backup von ${i.name} gestartet`), bkRestore: (i, id) => F.backupRestore(i, i.sets.find(s => s.id === id), S),
+  bkDelete: (i, id) => { const s = i.sets.find(x => x.id === id); return confirm('Backup löschen?', `Der Stand von ${i.name} vom ${moment(s.at)} wird auf dem Ziel endgültig gelöscht. Andere Stände bleiben vollständig erhalten.`, 'Backup löschen', () => act('DELETE', `/backup/sets/${id}`, null, 'Backup wird gelöscht')); },
   yaml: (o, _, type) => showText(`YAML von ${o.name}`, async () => (await api('GET', `/yaml/${type === 'app' ? o.kind : type}/${o.ns || '-'}/${o.name}`)).yaml),
 };
 
@@ -356,7 +406,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => { if (e.target.id === 'sys') { showSystem = e.target.checked; draw(); } });
 $('search').addEventListener('input', draw);
-addEventListener('hashchange', () => { if (location.hash === '#speicher') loadDrives(true); if ($('panel').open) $('panel').close(); draw(); });
+addEventListener('hashchange', () => { if (location.hash === '#speicher') loadDrives(true); if (location.hash === '#backup') loadBackup(true); if ($('panel').open) $('panel').close(); draw(); });
 F.connect(() => S, load);
 C.setup({ find: (ns, name) => S?.vms.find(v => v.ns === ns && v.name === name), busyText: v => vmStatus(v)[1], run: (a, v) => Promise.resolve(ACT[a](v)).catch(x => toast(x.message, true)) });
 loop();

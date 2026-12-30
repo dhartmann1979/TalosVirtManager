@@ -1,8 +1,8 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.5.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.6.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
-> **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades und das Ausbauen von Laufwerken zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
+> **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
 **Inhalt**
 
@@ -16,11 +16,12 @@ Stand: Version 0.5.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Nam
 8. [Apps](#8-apps)
 9. [Nodes](#9-nodes)
 10. [Speicher und Laufwerke](#10-speicher-und-laufwerke)
-11. [Netzwerk](#11-netzwerk)
-12. [Sicherheit](#12-sicherheit)
-13. [Aktualisieren und entfernen](#13-aktualisieren-und-entfernen)
-14. [Hilfe bei Problemen](#14-hilfe-bei-problemen)
-15. [Begriffe](#15-begriffe)
+11. [Backup und Wiederherstellung](#11-backup-und-wiederherstellung)
+12. [Netzwerk](#12-netzwerk)
+13. [Sicherheit](#13-sicherheit)
+14. [Aktualisieren und entfernen](#14-aktualisieren-und-entfernen)
+15. [Hilfe bei Problemen](#15-hilfe-bei-problemen)
+16. [Begriffe](#16-begriffe)
 
 ---
 
@@ -74,7 +75,7 @@ An den Befehl anhängen, zum Beispiel `… | bash -s -- --yes --no-metrics`:
 
 ![Anmeldeseite mit Passwortfeld](bilder/anmeldung.png)
 
-Es gibt ein Administratorkonto, deshalb fragt die Seite nur nach dem Passwort. Der Browser warnt beim ersten Aufruf, weil das Zertifikat selbst erstellt ist. Ein eigenes hinterlegst du wie unter [Sicherheit](#12-sicherheit) beschrieben.
+Es gibt ein Administratorkonto, deshalb fragt die Seite nur nach dem Passwort. Der Browser warnt beim ersten Aufruf, weil das Zertifikat selbst erstellt ist. Ein eigenes hinterlegst du wie unter [Sicherheit](#13-sicherheit) beschrieben.
 
 Eine Anmeldung gilt zwölf Stunden. Nach zehn falschen Versuchen ist eine Minute Pause.
 
@@ -166,7 +167,7 @@ Unter **Weitere Einstellungen**:
 5. **Snapshot anlegen.** Hält den Stand der Festplatten fest, zum Beispiel vor einem Update. Zum **Zurücksetzen** muss die VM ausgeschaltet sein. Alles seit dem Snapshot geht dabei verloren.
 6. **VM löschen.** Löscht auch die Festplatten. Ist die VM ausgeschaltet, kannst du sie mit **Festplatten behalten** retten. Zur Sicherheit tippst du den Namen ein.
 
-> Ein Snapshot ersetzt keine Sicherung: Er liegt auf demselben Speicher wie die VM.
+> Ein Snapshot ersetzt keine Sicherung: Er liegt auf demselben Speicher wie die VM. Dafür ist das [Backup](#11-backup-und-wiederherstellung) da.
 
 ## 7. Konsole
 
@@ -325,7 +326,98 @@ Ein Neustart ist nicht nötig. Der Node braucht mindestens Talos 1.10.
 | Einrichtung fehlgeschlagen | Eintrag entfernen und die Platte neu einbinden |
 | Gehört zu Ceph, ZFS, LVM oder RAID | Die App fasst sie nicht an. Verwalte sie mit dem jeweiligen Programm |
 
-## 11. Netzwerk
+## 11. Backup und Wiederherstellung
+
+![Seite Backup mit nummerierten Bereichen](bilder/backup.png)
+
+Backups liegen außerhalb des Clusters, auf deinem NAS oder in einem S3-Speicher. Nach dem ersten Mal werden nur noch Änderungen übertragen.
+
+1. **Zustand in einem Satz.** Du siehst sofort, ob etwas noch ohne Backup ist.
+2. **Ziel.** Wohin gesichert wird und ob es erreichbar ist.
+3. **Zeitplan.** Wann das nächste Backup läuft und wie viele Stände bleiben.
+4. **Name.** Ein Klick zeigt alle Stände.
+5. **Jetzt sichern** startet sofort ein Backup.
+6. **Nicht im Cluster.** Diese VM gibt es nur noch im Backup. Du kannst sie wiederherstellen.
+
+### Was gesichert wird
+
+| | Im Backup | Nicht im Backup |
+|---|---|---|
+| VM | Alle Festplatten und die Einstellungen der VM | ISO-Dateien, Snapshots, Passwörter aus dem Formular „Neue VM“ |
+| App | Ihr Volume, also die Daten | Image, Umgebungsvariablen, Freigaben. Notiere sie dir für den Ernstfall |
+
+Sichern lässt sich, was auf **Longhorn** liegt. Bei anderem Speicher steht „Nicht möglich“ mit dem Grund.
+
+### Ziel einrichten
+
+<img src="bilder/backup-ziel.png" alt="Dialog Backup-Ziel einrichten mit den Feldern für ein NAS" width="560">
+
+1. **Backup → Ziel einrichten** klicken und die Art wählen:
+
+   | Art | Was du brauchst |
+   |---|---|
+   | NAS über NFS | Server und Pfad, zum Beispiel `/volume1/backup`. Das NAS muss NFS 4 anbieten und allen Nodes Schreibzugriff geben |
+   | NAS über SMB | Server, Freigabe, Benutzername und Passwort |
+   | S3-Speicher | Einen vorhandenen Bucket, Zugriffsschlüssel und geheimen Schlüssel. Außer bei Amazon AWS auch die Adresse des Anbieters |
+
+2. **Ziel speichern.** Nach kurzer Zeit steht dort „Alles ist gesichert“ oder wie viel noch fehlt. Antwortet das Ziel nicht, zeigt die Seite die Meldung.
+
+Lege auf dem Ziel **keine eigenen Löschregeln** fest, etwa automatisches Löschen nach 30 Tagen. Backups bauen aufeinander auf, sonst werden alle unbrauchbar.
+
+> **Die Backups sind nicht zusätzlich verschlüsselt.** Wer Zugriff auf das Ziel hat, kann die Daten lesen. Nimm einen eigenen Zugang nur für Backups und bei S3 im Internet eine Adresse mit `https://`.
+
+### Zeitplan
+
+<img src="bilder/backup-zeitplan.png" alt="Dialog Zeitplan" width="560">
+
+1. **Zeitplan** klicken, täglich oder wöchentlich wählen und die Uhrzeit eintragen.
+2. Bei **Stände behalten** festlegen, wie weit du zurückkannst: Bei „Täglich“ und 7 ist es eine Woche.
+3. Abwählen, was nicht gesichert werden soll. Neue VMs und Volumes sind automatisch dabei.
+
+Gesichert wird nacheinander. War das Ziel oder der Cluster zur geplanten Zeit nicht da, holt die App das Backup nach. Schlägt eins fehl, versucht sie es bis zu dreimal und zeigt es auf der Übersicht.
+
+Automatische Backups über der gewählten Anzahl werden gelöscht. **Von Hand erstellte bleiben**, bis du sie selbst löschst.
+
+### Damit der Stand sauber ist
+
+Läuft in der VM der **Gast-Agent**, schreibt sie vor dem Backup alles weg und hält dafür kurz inne. Ohne ihn gleicht der Stand dem nach einem Stromausfall. Linux-VMs aus dieser App haben ihn schon, ob er läuft, steht in den Details der VM.
+
+Für Datenbanken in Apps gilt immer der Stand wie nach einem Stromausfall. Die meisten kommen damit zurecht. Für wichtige Daten lohnt sich zusätzlich ein Export der Datenbank.
+
+### Eine VM wiederherstellen
+
+<img src="bilder/backup-staende.png" alt="Liste aller Stände einer VM" width="560">
+
+1. Unter **Backup** auf den Namen der VM klicken und beim gewünschten Stand auf **Wiederherstellen**.
+2. Namen festlegen. Gibt es die VM noch, entsteht eine **Kopie** daneben, das Original bleibt unverändert.
+3. **Wiederherstellen** klicken. Den Fortschritt siehst du unter **Laufende Arbeiten**.
+
+<img src="bilder/backup-wiederherstellen.png" alt="Dialog zum Wiederherstellen einer VM" width="560">
+
+Soll die VM genau an die alte Stelle, lösche zuerst das Original und stelle sie dann unter demselben Namen wieder her. Prüfe vorher mit einer Kopie, ob der Stand in Ordnung ist. Freigaben, die auf den Namen der VM zeigen, passen danach wieder.
+
+### Daten einer App wiederherstellen
+
+1. App anhalten: unter **Apps** auf **Skalieren**, 0 eingeben.
+2. Unter **Backup** das Volume öffnen und beim Stand auf **Wiederherstellen** klicken.
+3. **Bisheriges ersetzen** wählen und den Namen eintippen. Der heutige Inhalt wird gelöscht.
+4. Wenn die Wiederherstellung fertig ist, die App wieder auf die alte Anzahl skalieren.
+
+Willst du erst nachsehen, wähle **Als neues Volume**. Dann bleibt das bisherige unberührt.
+
+### Auf einem neuen Cluster wiederherstellen
+
+1. TalosVirtManager auf dem neuen Cluster installieren.
+2. Unter **Backup** dasselbe Ziel mit denselben Angaben einrichten.
+3. Einige Minuten warten oder **Ziel neu einlesen** klicken. Alle Backups erscheinen mit „Nicht im Cluster“.
+4. VMs wiederherstellen.
+5. Apps mit demselben Namen und gleich großem Speicher neu anlegen. Danach ihre Daten wie oben beschrieben ersetzen. Das Volume heißt dann wieder `NAME-daten` und passt zum Backup.
+
+Bewahre die Angaben zum Ziel deshalb **außerhalb des Clusters** auf, am besten in einem Passwortmanager.
+
+> Ein Backup zählt erst, wenn das Zurückspielen geklappt hat. Stelle ab und zu eine VM als Kopie wieder her und lösche sie danach.
+
+## 12. Netzwerk
 
 ![Freigaben und Webadressen, nummeriert](bilder/netzwerk.png)
 
@@ -344,7 +436,7 @@ Ein Neustart ist nicht nötig. Der Node braucht mindestens Talos 1.10.
 
 Lege zuerst eine Freigabe an, *Nur im Cluster* genügt. Dann auf **Webadresse** klicken, den Namen eintragen und die Freigabe wählen. Der DNS-Eintrag muss auf den Ingress-Controller zeigen. Für HTTPS gibst du den Namen eines TLS-Secrets an.
 
-## 12. Sicherheit
+## 13. Sicherheit
 
 **Wer sich anmelden kann, steuert den ganzen Cluster samt Nodes.** Deshalb:
 
@@ -367,7 +459,7 @@ kubectl -n talos-virt-manager delete secret talosvirtmanager-admin
 kubectl -n talos-virt-manager rollout restart deployment/talosvirtmanager
 ```
 
-## 13. Aktualisieren und entfernen
+## 14. Aktualisieren und entfernen
 
 **Aktualisieren:** denselben Befehl wie bei der Installation ausführen. VMs und Apps laufen weiter, nur die Oberfläche ist kurz weg. KubeVirt, CDI und Longhorn behalten ihre Version.
 
@@ -379,7 +471,7 @@ curl -fsSL https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main
 
 VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
 
-## 14. Hilfe bei Problemen
+## 15. Hilfe bei Problemen
 
 | Problem | Ursache und Lösung |
 |---|---|
@@ -396,6 +488,9 @@ VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
 | App: „Image lässt sich nicht laden“ | Name oder Version des Images prüfen |
 | App: „Stürzt nach dem Start ab“ | In den Details das **Protokoll** der Instanz lesen |
 | Räumen endet nach 10 Minuten mit Fehler | Etwas lässt sich nicht verschieben. Der Verlauf nennt es. Der Node bleibt gesperrt, neu gestartet wurde nichts |
+| „Das Backup-Ziel antwortet nicht“ | Server und Pfad prüfen. Das NAS muss alle Nodes zulassen, nicht nur deinen Rechner. Bei NFS die Einschränkung für „root“ abschalten (no_root_squash) |
+| Backup-Ziel: Anmeldung schlägt fehl | Unter **Ziel ändern** alle Angaben neu eintragen. Aus Sicherheitsgründen zeigt die App gespeicherte Zugangsdaten nicht an |
+| Backup steht auf „Nicht möglich“ | Die Festplatte liegt nicht in Longhorn oder ist noch nicht fertig eingerichtet |
 | Laufwerk erscheint nicht | Unter **Einrichtung** muss die Talos-API bereit sein. iSCSI-Platten zeigt die App bewusst nicht |
 
 **Fehler melden:** Lege auf GitHub ein [Issue](https://github.com/dhartmann1979/TalosVirtManager/issues) an und beschreibe, was du getan hast. Hilfreich ist der Text aus **Verlauf** und dieses Protokoll. Entferne vorher interne Adressen und Namen, denn Issues sind öffentlich.
@@ -404,11 +499,12 @@ VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
 kubectl -n talos-virt-manager logs deployment/talosvirtmanager --tail=100
 ```
 
-## 15. Begriffe
+## 16. Begriffe
 
 | Begriff | Bedeutung | In Kubernetes |
 |---|---|---|
 | App | Container-Programm mit einer oder mehreren Instanzen | Deployment, StatefulSet, DaemonSet |
+| Backup | Stand einer VM oder eines Volumes außerhalb des Clusters | Backup (Longhorn) |
 | Bereich | Ordnet zusammengehörige VMs und Apps | Namespace |
 | Freigabe | Macht einen Port erreichbar | Service |
 | Instanz | Eine laufende Kopie einer App | Pod |

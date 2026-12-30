@@ -12,6 +12,7 @@ import { parseStream } from '../server/talos.js';
 
 import { strokes, missing, typeText, LAYOUTS } from '../web/js/keys.js';
 import { closeFrame } from '../server/console.js';
+import * as backup from '../server/backup.js';
 
 const schema = JSON.parse(fs.readFileSync(new URL('./fixtures/kubevirt-1.10.schema.json', import.meta.url)));
 const ajv = new Ajv({ strict: false, allErrors: true }); ajv.addSchema(schema, 'kv');
@@ -138,5 +139,47 @@ test('Version steht überall gleich', () => {
 });
 test('Rechte: Secrets sind clusterweit weder lesbar noch änderbar', () => {
   const rules = fs.readFileSync(new URL('../deploy/install.yaml', import.meta.url), 'utf8').split('kind: ClusterRole\n')[1].split('---')[0].split('\n').filter(l => /resources: \[.*secrets/.test(l));
-  assert.equal(rules.length, 1); assert.match(rules[0], /verbs: \[create\]/);
+  // Zweite Regel: nur dieses eine Secret löschen (Zugang zum Backup-Ziel), nie lesen.
+  assert.deepEqual(rules.map(r => r.trim()).sort(), ['- { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-backup], verbs: [delete] }', '- { apiGroups: [""], resources: [secrets], verbs: [create] }']);
+});
+
+test('Backup-Ziel: Adressen und Zugangsdaten', () => {
+  assert.deepEqual(backup.target({ kind: 'nfs', host: 'nas.lan', path: '/volume1/backup' }), { url: 'nfs://nas.lan:/volume1/backup', data: null });
+  assert.deepEqual(backup.target({ kind: 'smb', host: '10.0.0.9', path: '/sicherung$/vms/', user: 'u', password: 'p' }), { url: 'cifs://10.0.0.9/sicherung$/vms', data: { CIFS_USERNAME: 'u', CIFS_PASSWORD: 'p' } });
+  const s3 = backup.target({ kind: 's3', bucket: 'mein-bucket', folder: 'a/b', endpoint: 'http://minio.lan:9000', key: 'k', secret: 's', hosted: true });
+  assert.equal(s3.url, 's3://mein-bucket@us-east-1/a/b/'); assert.deepEqual(s3.data, { AWS_ACCESS_KEY_ID: 'k', AWS_SECRET_ACCESS_KEY: 's', AWS_ENDPOINTS: 'http://minio.lan:9000', VIRTUAL_HOSTED_STYLE: 'true' });
+  for (const bad of [{ kind: 'nfs', host: 'x/y', path: '/a' }, { kind: 'nfs', host: 'x', path: '/a?nfsOptions=x' }, { kind: 'nfs', host: 'x', path: '/../a' }, { kind: 'smb', host: 'x', path: 'a,b', user: 'u', password: 'p' }, { kind: 'smb', host: 'x', path: 'a', user: 'u' }, { kind: 's3', bucket: 'A', key: 'k', secret: 's' }, { kind: 's3', bucket: 'abc', key: 'k', secret: 's', endpoint: 'ftp://x' }, { kind: 'x' }]) assert.throws(() => backup.target(bad), m.InputError, JSON.stringify(bad));
+});
+test('Backup: VM beschreiben und wieder aufbauen, ohne Zugangsdaten und fremde Hooks', () => {
+  const { vm } = m.vm({ ...base, clipboard: true }), t = vm.spec.template;
+  t.metadata.annotations[m.HOOK] = JSON.stringify([{ image: 'boese/hook' }, ...JSON.parse(t.metadata.annotations[m.HOOK])]);
+  t.spec.volumes.find(v => v.cloudInitNoCloud).cloudInitNoCloud = { userData: 'password: geheim' }; t.spec.volumes.push({ name: 'host', hostDisk: { path: '/etc', type: 'Disk' } }); t.spec.domain.devices.disks.push({ name: 'host', disk: {} });
+  const def = backup.unpack(backup.pack(backup.describe(vm, { spec: { domain: { firmware: { uuid: 'abc-1' } } }, status: { interfaces: [{ name: 'default', mac: '02:00:00:00:00:01' }] } })));
+  assert.ok(!JSON.stringify(def).includes('geheim')); assert.deepEqual(def.disks, ['web01-system']);
+  // Manipuliertes Backup: hostDisk und Annotationen kommen trotzdem nicht durch.
+  def.spec.template.spec.volumes.push({ name: 'host', hostDisk: { path: '/', type: 'Disk' } }); def.spec.template.metadata.annotations = { [m.HOOK]: '[{"image":"boese/hook"}]' };
+  const same = backup.rebuild(def, { name: 'web01', ns: 'vms', claims: { 'web01-system': 'web01-system' } }), text = JSON.stringify(same.vm);
+  check('v1.VirtualMachine', same.vm); assert.ok(!/boese|hostDisk|dataVolume/.test(text)); assert.match(text, /talosvirtmanager-clipboard/); assert.match(text, /abc-1/); assert.match(text, /02:00:00:00:00:01/); assert.equal(same.vm.spec.runStrategy, 'Halted');
+  assert.equal(same.secret.metadata.name, 'web01-cloudinit'); assert.match(same.secret.stringData.userdata, /"users": \[\]/);
+  const copy = backup.rebuild(def, { name: 'neu', ns: 'vms', claims: { 'web01-system': 'neu-system' }, copy: true }); assert.deepEqual(copy.vm.spec.template.metadata.labels, { 'kubevirt.io/domain': 'neu' }); assert.match(JSON.stringify(copy.vm), /"claimName":"neu-system"/);
+  const iso = backup.describe(m.vm({ ...base, source: 'iso', url: 'https://example.com/x.iso' }).vm); assert.deepEqual(iso.disks, ['web01-system']); assert.equal(iso.spec.template.spec.domain.devices.disks.length, 1);
+});
+test('Backup-Zeitplan: Sommerzeit, Wochentag, Nachholen, Wiederholen', () => {
+  const p = { ...backup.plan({ on: true, every: 'day', time: '02:30', tz: 'Europe/Berlin', keep: 7 }), since: '2026-01-01T00:00:00Z' }, iso = t => new Date(t).toISOString();
+  assert.equal(iso(backup.term(p, -1, Date.parse('2026-07-10T12:00Z'))), '2026-07-10T00:30:00.000Z'); assert.equal(iso(backup.term(p, 1, Date.parse('2026-01-10T12:00Z'))), '2026-01-11T01:30:00.000Z');
+  assert.equal(iso(backup.term(p, -1, Date.parse('2026-01-10T00:00Z'))), '2026-01-09T01:30:00.000Z');
+  assert.equal(iso(backup.term({ ...p, every: 'week', weekday: 0 }, 1, Date.parse('2026-12-30T12:00Z'))), '2027-01-03T01:30:00.000Z');
+  for (const bad of [{ time: '25:00' }, { tz: 'Mars/Nord' }, { keep: 0 }, { every: 'x' }, { skip: ['../x'] }]) assert.throws(() => backup.plan({ on: true, every: 'day', time: '02:00', tz: 'UTC', keep: 1, ...bad }), m.InputError);
+  const now = Date.parse('2026-05-05T05:00Z'), last = Date.parse('2026-05-05T00:30Z'), item = { key: 'vm/a/b', exists: true, created: '2026-01-02T00:00:00Z', sets: [] }, d = { longhorn: true, target: { ready: true }, me: 'c', plan: p, last, items: [item] };
+  assert.equal(backup.due(d, new Map(), now), item); assert.equal(backup.due(d, new Map([['vm/a/b', { due: last, at: now - 60_000, count: 1 }]]), now), null, 'nach einem Fehler erst später'); assert.equal(backup.due(d, new Map([['vm/a/b', { due: last, at: now - 2e6, count: 3 }]]), now), null, 'höchstens drei Versuche');
+  item.sets = [{ cluster: 'c', state: 'done', at: '2026-05-05T00:31:00Z' }]; assert.equal(backup.due(d, new Map(), now), null); item.sets[0].cluster = 'fremd'; assert.equal(backup.due(d, new Map(), now), item);
+  assert.equal(backup.due({ ...d, items: [{ ...item, created: '2026-05-05T03:00:00Z' }] }, new Map(), now), null, 'neue VM wartet auf den nächsten Termin'); assert.equal(backup.due({ ...d, target: { ready: false } }, new Map(), now), null);
+});
+test('Backups zusammenfassen und nur eigene, überzählige löschen', () => {
+  const T = k => `talosvirtmanager.io/${k}`, one = (id, i, count, state, at, extra = {}) => ({ metadata: { name: `tvm-${id}-${i}` }, spec: { snapshotName: `tvm-${id}-${i}`, labels: { [T('set')]: id, [T('type')]: 'vm', [T('ns')]: 'vms', [T('name')]: 'a', [T('claim')]: `d${i}`, [T('count')]: String(count), [T('by')]: 'auto', [T('at')]: at, [T('cluster')]: 'c', ...extra } }, status: { state, size: '10', volumeName: `pvc-${i}` } });
+  const { sets, foreign } = backup.collect([one('1'.repeat(12), 0, 2, 'Completed', '2026-01-01'), one('1'.repeat(12), 1, 2, 'Completed', '2026-01-01'), one('2'.repeat(12), 0, 2, 'Completed', '2026-01-02'), one('3'.repeat(12), 0, 1, 'Completed', '2026-01-03'), one('4'.repeat(12), 0, 1, 'InProgress', '2026-01-04'), one('5'.repeat(12), 0, 1, 'Completed', '2025-01-01', { [T('cluster')]: 'anderer' }), one('6'.repeat(12), 0, 1, 'Completed', '2025-01-01', { [T('by')]: 'hand' }), { metadata: { name: 'x' }, spec: {} }]);
+  assert.equal(foreign, 1); assert.deepEqual(sets.map(s => [s.id[0], s.state]), [['4', 'running'], ['3', 'done'], ['2', 'partial'], ['1', 'done'], ['5', 'done'], ['6', 'done']]);
+  assert.deepEqual(backup.outdated(sets, 1, 'c').map(s => s.id[0]), ['1', '2']); assert.deepEqual(backup.outdated(sets, 0, 'c').map(s => s.id[0]), ['2'], 'ohne Zeitplan bleiben gelungene Backups');
+  const old = '2026-01-01T00:00:00Z', snap = (id, i = 0, c = old) => ({ metadata: { name: `tvm-${id.repeat(12)}-${i}`, creationTimestamp: c }, spec: { volume: `pvc-${i}` } });
+  assert.deepEqual(backup.spare([snap('1'), snap('3', 0, '2026-01-03T00:00:00Z'), snap('4', 0, '2026-01-04T00:00:00Z'), { metadata: { name: 'von-hand', creationTimestamp: old }, spec: { volume: 'pvc-0' } }], sets).map(s => s.metadata.name[4]), ['1']);
 });

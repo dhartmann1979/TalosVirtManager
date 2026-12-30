@@ -31,7 +31,7 @@ const S = {
   services: [svc('nextcloud', 'apps', 'ClusterIP', 80, undefined, ['nextcloud']), svc('postgres', 'apps', 'ClusterIP', 5432, undefined, ['postgres']), svc('grafana', 'apps', 'NodePort', 3000, 31300, ['grafana']), svc('homeassistant', 'vms', 'LoadBalancer', 8123, 30812, ['homeassistant'], ['192.168.10.50']), svc('win-rdp', 'vms', 'NodePort', 3389, 30389, ['win-buero'])],
   ingresses: [{ ns: 'apps', name: 'cloud', class: 'traefik', tls: true, address: ['192.168.10.51'], rules: [{ host: 'cloud.example.com', path: '/', service: 'nextcloud', port: 80 }], created: at(20000) }],
   events: [{ at: at(3), count: 14, reason: 'Failed', message: 'Image "ghcr.io/paperless-ngx/paperless-ngx:2.21" wurde nicht gefunden.', ns: 'apps', kind: 'Pod', name: 'paperless' }, { at: at(47), count: 1, reason: 'Unhealthy', message: 'Readiness probe failed: connection refused', ns: 'apps', kind: 'Pod', name: 'grafana' }],
-  setup: { kubevirt: true, cdi: true, snapshots: true, snapshotClass: true, sidecar: true, kvm: true, storage: true, defaultClass: true, metrics: true, talosApi: true, talosReady: true },
+  setup: { kubevirt: true, cdi: true, snapshots: true, snapshotClass: true, sidecar: true, kvm: true, storage: true, defaultClass: true, metrics: true, talosApi: true, talosReady: true, longhorn: true },
 };
 S.volumes.find(v => v.class === 'lokal').expandable = false;
 
@@ -84,6 +84,40 @@ function diskJob(n, p, b) {
     const t = setInterval(() => { if (j.cancelled) { clearInterval(t); u.evicting = false; j.cancellable = false; log('Abgebrochen. Die Platte wird wieder normal genutzt.'); j.status = 'failed'; j.ended = new Date().toISOString(); } else if (u.replicas > 0) { u.replicas--; log(u.replicas ? `Noch ${u.replicas} Kopien auf der Platte.` : 'Alle Kopien sind verschoben.'); } else { clearInterval(t); end(); } }, 1800);
   });
 }
+// Backups
+const night = d => { const t = new Date(now - d * 86400_000); t.setHours(2, 30, 0, 0); if (t > now) t.setDate(t.getDate() - 1); return t.toISOString(); };
+const stand = (size, days, by = 'auto') => ({ id: Math.random().toString(16).slice(2, 14).padEnd(12, '0'), at: by === 'auto' ? night(days) : at(days * 1440 + 200), by, count: 1, state: 'done', size: size * G, sent: size * G * 0.03, progress: 100, foreign: false });
+const PLAN = { on: true, every: 'day', weekday: 0, time: '02:30', tz: 'Europe/Berlin', keep: 7, skip: [] };
+const BK = { target: { url: 'nfs://nas.example.com:/volume1/backup', kind: 'nfs', ready: true, synced: at(2) }, plan: PLAN, sets: {
+  'vm/vms/fileserver': [...[0, 1, 2, 3, 4, 5, 6].map(d => stand(212, d)), stand(198, 20, 'hand')], 'vm/vms/homeassistant': [0, 1, 2, 3, 4, 5, 6].map(d => stand(9, d)), 'volume/apps/nextcloud-daten': [0, 1, 2, 3, 4, 5, 6].map(d => stand(84, d)), 'volume/apps/postgres-daten': [0, 1, 2, 3, 4, 5, 6].map(d => stand(6, d)), 'vm/vms/alter-webserver': [stand(18, 34, 'hand')],
+} };
+function backups() {
+  const items = [...S.vms.map(v => ({ type: 'vm', ns: v.ns, name: v.name, created: v.created, size: v.disks.reduce((a, d) => a + d.size, 0), reason: v.disks.some(d => S.volumes.find(x => x.ns === v.ns && x.name === d.claim)?.class === 'lokal') ? 'Die Festplatte liegt nicht in Longhorn.' : null })),
+    ...S.volumes.filter(x => !S.vms.some(v => v.ns === x.ns && v.disks.some(d => d.claim === x.name))).map(x => ({ type: 'volume', ns: x.ns, name: x.name, created: x.created, size: x.size, usedBy: x.usedBy, reason: x.class === 'lokal' ? 'Liegt nicht in Longhorn.' : null }))].map(i => ({ ...i, exists: true, key: `${i.type}/${i.ns}/${i.name}` }));
+  for (const [key, l] of Object.entries(BK.sets)) if (l.length && !items.some(i => i.key === key)) { const [type, ns, n] = key.split('/'); items.push({ type, ns, name: n, key, exists: false, size: l[0].size }); }
+  let next = null; if (BK.plan?.on) { const [hh, mm] = BK.plan.time.split(':'), t = new Date(); t.setHours(hh, mm, 0, 0); while (t <= new Date() || (BK.plan.every === 'week' && t.getDay() !== Number(BK.plan.weekday))) t.setDate(t.getDate() + 1); next = t.getTime(); }
+  return { longhorn: true, foreign: 0, plan: BK.plan, next, target: BK.target, items: BK.target.url ? items.map(i => ({ ...i, planned: Boolean(BK.plan?.on && i.exists && !i.reason && !BK.plan.skip.includes(i.key)), sets: BK.sets[i.key] || [] })) : items.map(i => ({ ...i, sets: [] })) };
+}
+function backupCall(method, p, b) {
+  if (method === 'GET') return backups();
+  if (method === 'DELETE') { for (const k of Object.keys(BK.sets)) BK.sets[k] = BK.sets[k].filter(s => s.id !== p[2]); return {}; }
+  if (p[1] === 'plan') { BK.plan = b; return {}; } if (p[1] === 'sync') return {};
+  if (p[1] === 'target') {
+    if (b.kind === 'none') { BK.target = { url: '', ready: false }; return {}; }
+    if (b.kind !== 's3' && (!b.host || !b.path)) fail('Server und Freigabe angeben.'); if (b.kind === 's3' && (!b.bucket || !b.key || !b.secret)) fail('Bucket und beide Schlüssel angeben.');
+    BK.target = { url: b.kind === 'nfs' ? `nfs://${b.host}:${b.path}` : b.kind === 'smb' ? `cifs://${b.host}/${b.path}` : `s3://${b.bucket}@${b.region || 'us-east-1'}/${b.folder ? `${b.folder}/` : ''}`, kind: b.kind, ready: false }; later(3000, () => { BK.target.ready = true; BK.target.synced = new Date().toISOString(); }); return {};
+  }
+  const titled = (type, o) => ({ name: `${type === 'vm' ? 'VM' : 'Volume'} ${o.name} (${o.ns})` });
+  if (p[1] === 'run') {
+    const key = `${b.type}/${b.ns}/${b.name}`, i = backups().items.find(x => x.key === key), s = { ...stand(i.size / G * 0.5, 0, 'hand'), at: new Date().toISOString(), state: 'running', progress: 0 }; (BK.sets[key] ||= []).unshift(s);
+    job(titled(b.type, b), 'Backup', (log, done) => { log('Stand festgehalten. Übertragung startet.'); const t = setInterval(() => { s.progress += 20; if (s.progress < 100) return log(`${s.progress} % übertragen.`); clearInterval(t); s.state = 'done'; log('Backup ist vollständig.'); done(); }, 1500); }); return {};
+  }
+  const [key, s] = Object.entries(BK.sets).flatMap(([k, l]) => l.map(x => [k, x])).find(([, x]) => x.id === b.id), type = key.split('/')[0]; ns(b.ns);
+  if (b.replace) { const v = S.volumes.find(x => x.ns === b.ns && x.name === b.name); if (v.usedBy.length) fail(`Das Volume wird noch von ${v.usedBy.join(', ')} verwendet. Halte die App zuerst an.`); if (b.confirm !== b.name) fail(`Bestätige das Ersetzen mit „${b.name}“.`); } else fresh(type === 'vm' ? S.vms : S.volumes, b);
+  const old = S.vms.find(v => key === `vm/${v.ns}/${v.name}`); let made;
+  if (type === 'vm') { made = vm(b.name, old?.os || 'Ubuntu 24.04 LTS', old?.cores || 2, (old?.memory || 4 * G) / G, Math.ceil(s.size / G * 1.6), '', '', 'Stopped', { ns: b.ns, created: new Date().toISOString() }); S.vms.push(made); S.volumes.push({ ...vol(`${b.name}-system`, b.ns, Math.ceil(s.size / G * 1.6), [b.name], 'longhorn-vm'), created: made.created }); } else if (!b.replace) S.volumes.push({ ...vol(b.name, b.ns, Math.ceil(s.size / G * 1.6), []), created: new Date().toISOString() });
+  job(titled(type, b), 'Wiederherstellung', (log, done) => { log('Daten werden vom Ziel geladen.'); later(6000, () => { if (made && b.start) boot(made); log('Wiederherstellung ist fertig.'); done(); }); }); return {};
+}
 const need = (o, w) => o || fail(`${w} nicht gefunden.`);
 const name = v => /^[a-z0-9]([-a-z0-9]{0,48}[a-z0-9])?$/.test(v || '') ? v : fail('Name: nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 50 Zeichen.');
 const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.namespaces, v].sort(); return v; };
@@ -97,6 +131,7 @@ export async function handle(method, url, b) {
   if (path === '/prepare') return { ready: true, nodes: S.nodes.map(n => ({ name: n.name, config: false, restart: false })), rollout: null };
   if (path === '/images') return IMAGES;
   if (path === '/disks') return pools();
+  if (p[0] === 'backup') return backupCall(method, p, b);
   if (p[0] === 'disks') { if (S.jobs.some(j => j.node === p[1] && j.status === 'running')) fail('Auf diesem Node läuft bereits eine Aktion.'); diskJob(DISKS.nodes.find(n => n.name === p[1]), p, b); return {}; }
   if (p[0] === 'jobs' && method === 'GET') return { text: S.jobs.find(j => j.id === p[1])?.log || '' };
   if (p[0] === 'jobs') { S.jobs.find(j => j.id === p[1]).cancelled = true; return {}; }
