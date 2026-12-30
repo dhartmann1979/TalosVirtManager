@@ -1,6 +1,6 @@
 // Formulare zum Anlegen und Ändern.
 import { api } from './api.js';
-import { h, field, check, picks, form, toast, icon, bytes } from './ui.js';
+import { h, field, check, picks, form, toast, icon, bytes, label } from './ui.js';
 
 const GB = 2 ** 30;
 let S = () => ({}), reload = () => {};
@@ -138,6 +138,29 @@ export const patchNode = n => form({
     return false;
   },
 });
+const danger = (text, dev) => h`<p class="note bad">${text}</p>${field(h`Zur Sicherheit „${dev}“ eintippen`, 'confirm', { autocomplete: 'off' })}`;
+export const addDisk = (node, d, all) => {
+  const taken = new Set(node.disks.map(x => x.volume?.name)), kind = d.usb ? 'usb' : d.kind.toLowerCase(); let i = 1; while (taken.has(`${kind}-${i}`)) i++;
+  const uses = [...(node.pool ? [['longhorn', 'Longhorn', 'Für VMs und Apps, Daten auf mehreren Nodes']] : []), ...(all.local ? [['local', 'Lokaler Speicher', 'Schnell, aber nur auf diesem Node']] : []), ['mount', 'Nur einhängen', 'Für eigene Zwecke']];
+  form({
+    title: `${label(d.size)} ${d.kind} in ${node.name} einbinden`, submit: d.state === 'data' ? 'Löschen und einbinden' : 'Einbinden',
+    body: h`<p class="soft">${d.model || 'Unbekanntes Modell'}${d.serial && `, Seriennummer ${d.serial}`}, Anschluss ${d.dev}</p>
+      <fieldset><legend>Verwendung</legend>${picks('target', uses, uses[0][0])}</fieldset>${field('Name', 'name', { value: `${kind}-${i}`, maxlength: 30, autocomplete: 'off' }, 'Unter diesem Namen findest du die Platte später wieder.')}
+      ${uses.length === 1 && h`<p class="note">Im Cluster läuft weder Longhorn noch local-path. Die Platte wird eingebunden, VMs und Apps nutzen sie aber erst mit einem Speichersystem.</p>`}
+      ${d.usb && h`<p class="note">USB-Laufwerke können sich im Betrieb kurz abmelden. Für wichtige Daten sind sie nicht geeignet.</p>`}
+      ${d.state === 'data' ? danger(`Auf der Platte sind schon Daten (${d.content}). Sie werden endgültig gelöscht.`, d.dev) : h`<p class="soft small">Die Platte wird mit XFS formatiert. Ein Neustart ist nicht nötig.</p>`}`,
+    onSubmit: b => act('POST', `/disks/${node.name}/${d.dev}/add`, { ...b, serial: d.serial, size: d.size }, 'Platte wird eingebunden'),
+  });
+};
+export const removeDisk = (node, d) => {
+  const v = d.volume, gone = d.state === 'missing', lh = v.use.kind === 'longhorn';
+  form({
+    title: gone ? `Eintrag „${v.name}“ entfernen` : `„${v.name}“ aus ${node.name} entfernen`, submit: gone ? 'Eintrag entfernen' : 'Entfernen', danger: true,
+    body: h`<p>${gone ? 'Die Platte steckt nicht mehr im Node. Steckst du sie wieder ein, startest du den Node danach neu, dann ist alles wieder da.' : lh ? 'Longhorn verschiebt zuerst alle Daten auf andere Platten. Das kann Stunden dauern und lässt sich abbrechen. Erst wenn alles sicher liegt, wird die Platte ausgehängt.' : 'Die Platte wird ausgehängt. Das geht nur, wenn nichts mehr darauf zugreift.'}</p>
+      ${gone ? check('Die Platte ist verloren, trotzdem entfernen', 'force', false, 'Nötig, wenn dort noch Daten geführt werden. Daten ohne Kopie an anderer Stelle sind dann weg.') : check('Inhalt danach löschen', 'wipe', lh, 'Empfohlen, wenn du die Platte weitergibst oder neu verwendest.')}`,
+    onSubmit: b => act('POST', `/disks/${node.name}/${v.name}/remove`, b, gone ? 'Eintrag wird entfernt' : 'Entfernen gestartet'),
+  });
+};
 export const changePassword = () => form({
   title: 'Passwort ändern', submit: 'Passwort ändern',
   body: h`${field('Aktuelles Passwort', 'old', { type: 'password', autocomplete: 'current-password' })}${field('Neues Passwort', 'next', { type: 'password', autocomplete: 'new-password' }, 'Mindestens 12 Zeichen')}${field('Neues Passwort wiederholen', 'again', { type: 'password', autocomplete: 'new-password' })}`,

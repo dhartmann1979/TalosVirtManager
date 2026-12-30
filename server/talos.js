@@ -49,7 +49,7 @@ export async function config(ip) {
 }
 
 /** Änderung prüfen (dryRun) oder übernehmen. */
-export async function patch(ip, text, dryRun) {
+export async function patch(ip, text, dryRun, mode = 'auto') {
   if (typeof text !== 'string' || !text.trim()) throw new InputError('Änderung als YAML eingeben.');
   let docs; try { docs = parseAllDocuments(text); } catch { docs = []; }
   const bad = docs.flatMap(d => d.errors)[0];
@@ -60,9 +60,17 @@ export async function patch(ip, text, dryRun) {
   try {
     const file = path.join(dir, 'patch.yaml');
     await fs.writeFile(file, text, { mode: 0o600 });
-    const { out, err } = await run(['patch', 'machineconfig', ...base(ip), '--patch-file', file, ...(dryRun ? ['--dry-run'] : [])], 60_000);
+    const { out, err } = await run(['patch', 'machineconfig', ...base(ip), '--patch-file', file, '--mode', mode, ...(dryRun ? ['--dry-run'] : [])], 60_000);
     return (out + err).trim();
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+}
+
+/** Mehrere JSON-Dokumente hintereinander, wie talosctl sie ausgibt. */
+export const parseStream = out => out.trim() ? JSON.parse(`[${out.trim().replace(/^\}\s*^\{/gm, '},{')}]`) : [];
+export const resources = async (ip, type) => parseStream((await run(['get', type, '-o', 'json', ...base(ip)])).out);
+export async function wipe(ip, dev) {
+  if (!/^[a-z][a-z0-9]{1,20}$/.test(dev)) throw new InputError('Ungültiger Gerätename.');
+  await run(['wipe', 'disk', dev, ...base(ip)], 300_000);
 }
 
 export const reboot = ip => run(['reboot', ...base(ip), '--wait=false'], 60_000);

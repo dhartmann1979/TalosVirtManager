@@ -19,6 +19,7 @@ Weboberfläche für Talos Linux mit KubeVirt. Node.js ohne Framework, Oberfläch
 - `server/index.js` HTTP, Anmeldung, statische Dateien
 - `server/actions.js` alle API-Routen, `server/state.js` Cluster zu einfachem Modell, `server/manifests.js` Formulare zu Kubernetes-Objekten
 - `server/talos.js` talosctl, `server/jobs.js` lange Node-Aktionen, `server/auth.js` Konto und Sitzungen, `server/k8s.js` API-Client
+- `server/disks.js` Laufwerke (Talos, Longhorn, local-path). Hier wird gelöscht: Schutzregeln nur mit Test ändern
 - `server/console.js` und `web/js/console.js` VM-Konsolen, `keys.js` Tastatur, `layouts.js` erzeugt mit `tools/tastatur.py`, `demo-screen.js` nachgestellte Bildschirme
 - `web/js/app.js` Ansichten und Aktionen, `forms.js` Formulare, `ui.js` Bausteine, `demo.js` nachgestellter Cluster
 

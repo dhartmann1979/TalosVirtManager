@@ -1,9 +1,10 @@
 import { api, demo } from './api.js';
-import { h, $, put, icon, status, bytes, num, ago, toast, confirm, form, showText } from './ui.js';
+import { h, $, put, icon, status, bytes, num, ago, label, toast, confirm, form, showText } from './ui.js';
 import * as F from './forms.js';
 import * as C from './console.js';
 
 let grid = true; try { grid = localStorage.getItem('tvm-vms') !== 'liste'; } catch { /* ohne Speicher: Kacheln */ }
+let D = null, dAt = 0, dBusy = false, dKey = ''; // Laufwerke, seltener geladen als der Rest
 let S, view = '', panel = null, panelKey = '', last = '', showSystem = false, offline = false;
 const { act } = F;
 const match = (...t) => { const q = $('search').value.trim().toLowerCase(); return !q || t.flat().some(x => String(x ?? '').toLowerCase().includes(q)); };
@@ -47,8 +48,38 @@ function problems() {
   for (const v of S.vms) { const s = vmStatus(v); if (s[0] === 'bad') p.push([s, `VM ${v.name}`, v.message, open('vm', v)]); else if (v.restartRequired) p.push([['warn', 'Neustart nötig'], `VM ${v.name}`, 'Eine Änderung gilt erst danach.', open('vm', v)]); }
   for (const a of S.apps) { const s = appStatus(a); if (s[0] === 'bad') p.push([s, `App ${a.name}`, a.problem?.message, open('app', a)]); }
   for (const v of S.volumes) if (v.phase === 'Lost' || (v.phase === 'Pending' && v.usedBy.length && Date.now() - new Date(v.created) > 300_000)) p.push([volStatus(v), `Volume ${v.name}`, 'Prüfe die Speicherklasse.', open('volume', v)]);
+  for (const { n, d } of drives()) if (['missing', 'failed', 'stale'].includes(d.state) || d.volume?.use.problem) p.push([DRIVE[d.state](d), `Laufwerk ${d.volume.name} in ${n.name}`, d.volume.error || d.volume.use.problem, null]);
   return p;
 }
+const drives = () => (D?.nodes || []).flatMap(n => n.disks.map(d => ({ n, d })));
+const hiddenDrives = () => { try { return JSON.parse(localStorage.getItem('tvm-laufwerke') || '[]'); } catch { return []; } };
+const driveKey = (n, d) => `${n.name}/${d.serial || d.dev}`;
+const freshDrives = () => drives().filter(({ n, d }) => ['free', 'data'].includes(d.state) && !hiddenDrives().includes(driveKey(n, d)));
+const DRIVE = {
+  system: () => ['off', 'Talos-System'], protected: d => ['off', d.by === 'Talos' ? 'Von Talos genutzt' : `Gehört zu ${d.by}`], free: () => ['busy', 'Neu und leer'], data: () => ['warn', 'Enthält Daten'],
+  failed: () => ['bad', 'Einrichtung fehlgeschlagen'], stale: () => ['bad', 'Neustart nötig'], missing: () => ['bad', 'Platte fehlt'],
+  used: d => d.volume.phase !== 'ready' ? ['busy', 'Wird eingerichtet'] : d.volume.use.evicting ? ['busy', `Wird geleert, noch ${d.volume.use.replicas} ${d.volume.use.replicas === 1 ? 'Kopie' : 'Kopien'}`] : d.volume.use.problem ? ['bad', 'Longhorn meldet ein Problem'] : ['ok', { longhorn: 'Longhorn', local: 'Lokaler Speicher', mount: 'Eingehängt' }[d.volume.use.kind]],
+};
+function bay(n, d) {
+  const u = d.volume?.use, running = S.jobs.some(j => j.node === n.name && j.status === 'running'), id = `${n.name}/${d.dev}/${d.volume?.name || ''}`;
+  return h`<article class="bay ${d.state}"><div class="hd"><span class="tag">${d.kind || 'Platte'}</span><span class="soft small">${d.dev || 'nicht gesteckt'}</span></div>
+    <b>${d.size ? label(d.size) : 'Unbekannt'}</b><span class="soft small">${d.volume ? d.volume.name : d.model || 'Unbekanntes Modell'}</span>${status(DRIVE[d.state](d))}
+    ${u?.kind === 'longhorn' && u.max > 0 && h`<div class="meter"><i style="--v:${(u.max - u.free) / u.max * 100}%"></i><span class="small soft">${bytes(u.free)} frei</span></div>`}
+    ${d.state === 'data' && h`<span class="small soft">${d.content}</span>`}${(u?.problem || d.volume?.error) && h`<span class="small">${u?.problem || d.volume.error}</span>`}${d.state === 'stale' && h`<span class="small">Die Platte wurde gezogen und wieder gesteckt. Erst nach einem Neustart des Nodes ist sie wieder nutzbar.</span>`}
+    ${['free', 'data'].includes(d.state) ? h`<button class="btn main" data-act="addDisk" data-id="${id}" ${running ? h`disabled` : ''}>Einbinden</button>` : d.state === 'stale' ? h`<button class="btn" data-act="rebootFor" data-id="${id}">Node neu starten</button>` : ['used', 'failed', 'missing'].includes(d.state) ? h`<button class="btn" data-act="removeDisk" data-id="${id}" ${running ? h`disabled` : ''}>Entfernen</button>` : ''}</article>`;
+}
+function drivesView() {
+  if (!S.setup.talosReady) return h`<p class="note">Um Laufwerke zu verwalten, braucht die Oberfläche Zugriff auf die Talos-API. <a href="#einrichtung">Zur Einrichtung</a></p>`;
+  if (!D) return h`<div class="stage"><p class="soft">Laufwerke werden gelesen …</p></div>`;
+  if (D.failed) return h`<p class="note bad">Die Laufwerke lassen sich gerade nicht lesen: ${D.failed}</p>`;
+  const all = drives().filter(({ d }) => d.state !== 'missing'), fresh = all.filter(({ d }) => ['free', 'data'].includes(d.state)).length, pool = D.nodes.reduce((a, n) => ({ max: a.max + (n.pool?.max || 0), free: a.free + (n.pool?.free || 0) }), { max: 0, free: 0 });
+  return h`<div class="stage"><div class="top"><h2 class="big">${fresh === 1 ? 'Ein Laufwerk ist noch frei' : fresh ? `${fresh} Laufwerke sind noch frei` : `${label(all.reduce((a, x) => a + x.d.size, 0))} in ${all.length} Laufwerken`}</h2>
+    ${pool.max > 0 && h`<div class="gauges">${gauge((pool.max - pool.free) / pool.max * 100, `${bytes(pool.free)} frei`, `von ${bytes(pool.max)} in Longhorn`)}</div>`}</div>
+    ${D.nodes.map(n => h`<section class="shelf" aria-label="Laufwerke in ${n.name}"><h3>${n.name}</h3>${n.known ? h`<div class="bays">${n.disks.map(d => bay(n, d))}</div>` : h`<p class="soft">Keine Auskunft von diesem Node.${n.error && ` ${n.error}`}</p>`}</section>`)}
+    <p class="small soft">Neu gesteckte Laufwerke erscheinen hier nach wenigen Sekunden.</p></div>`;
+}
+const jobList = jobs => h`<section><h2>Laufende Arbeiten</h2><ul class="list">${jobs.map(j => h`<li>${status(j.status === 'running' ? ['busy', j.title] : j.status === 'done' ? ['ok', `${j.title}: fertig`] : ['bad', `${j.title}: nicht abgeschlossen`])}<div><b>${j.node}</b><br><span class="soft small">${j.log.trim().split('\n').pop()}</span></div>${j.cancellable && h`<button class="btn" data-act="cancelJob" data-id="${j.id}">Abbrechen</button>`}<button class="btn" data-act="job" data-id="${j.id}">Verlauf</button></li>`)}</ul></section>`;
+const recentJobs = () => S.jobs.filter(j => j.status === 'running' || Date.now() - new Date(j.ended) < 600_000);
 const setupOpen = () => checks().filter(c => !c.ok && c.need).length;
 
 const VIEWS = {
@@ -56,10 +87,11 @@ const VIEWS = {
     title: 'Übersicht', icon: 'home', nosearch: true,
     render() {
       const bad = problems(), run = S.vms.filter(v => v.status === 'Running').length, apps = S.apps.filter(a => !a.system), max = Math.max(...S.nodes.map(n => n.mem.total), 1);
-      const jobs = S.jobs.filter(j => j.status === 'running' || Date.now() - new Date(j.ended) < 600_000);
+      const jobs = recentJobs();
       const sum = k => S.nodes.reduce((a, n) => ({ used: a.used + n[k].used, total: a.total + n[k].total }), { used: 0, total: 0 }), cpu = sum('cpu'), mem = sum('mem'), healthy = apps.filter(a => appStatus(a)[0] !== 'bad').length;
       const word = S.nodes.some(n => n.measured) ? 'genutzt' : 'reserviert';
       return h`${setupOpen() > 0 && h`<p class="note">Bei der Einrichtung fehlt noch etwas. <a href="#einrichtung">Einrichtung öffnen</a></p>`}
+      ${freshDrives().map(({ n, d }) => h`<div class="note new">${chip('drive')}<div><b>Neues Laufwerk in ${n.name}</b><br>${label(d.size)} ${d.kind}${d.model && `, ${d.model}`}</div><a class="btn" href="#speicher">Einbinden</a><button class="btn icon" data-act="hideDrive" data-id="${driveKey(n, d)}" aria-label="Hinweis ausblenden">${icon('x')}</button></div>`)}
       <div class="stage"><div class="top"><h2 class="big">${bad.length === 0 ? 'Im Cluster läuft alles rund' : bad.length === 1 ? 'Eine Sache braucht dich' : `${bad.length} Dinge brauchen dich`}</h2>
       <div class="gauges">${gauge(pct(cpu), `${Math.round(pct(cpu))} %`, `CPU ${word}`)}${gauge(pct(mem), `${Math.round(pct(mem))} %`, `Speicher ${word}`)}${gauge(S.vms.length ? run / S.vms.length * 100 : 0, `${run} von ${S.vms.length}`, 'VMs laufen', 'var(--cream)')}${gauge(apps.length ? healthy / apps.length * 100 : 0, `${healthy} von ${apps.length}`, 'Apps in Ordnung', '#2fb57c')}</div></div>
       <div class="map">${S.nodes.map(n => {
@@ -70,8 +102,8 @@ const VIEWS = {
     return b.type === 'system' ? h`<span class="${cls}" style="${st}" title="${t}"><b>${b.name}</b>${bytes(b.mem)}</span>` : h`<button class="${cls}" style="${st}" title="${t}" aria-label="${t}" data-find="${b.type}|${b.ns}|${b.name}"><b>${b.name}</b>${bytes(b.mem)}</button>`;
   })}<span class="free">${bytes(Math.max(0, n.mem.total - reserved))} frei</span></div></div>`;
   })}<p class="key"><span style="--c:var(--blue)">VMs</span><span style="--c:#00804a">Apps</span><span style="--c:#5a7682">System</span>Breite = reservierter Arbeitsspeicher</p></div></div>
-      ${jobs.length > 0 && h`<section><h2>Laufende Arbeiten</h2><ul class="list">${jobs.map(j => h`<li>${status(j.status === 'running' ? ['busy', j.title] : j.status === 'done' ? ['ok', `${j.title} fertig`] : ['bad', `${j.title} fehlgeschlagen`])}<div><b>${j.node}</b><br><span class="soft small">${j.log.trim().split('\n').pop()}</span></div><button class="btn" data-act="job" data-id="${j.id}">Verlauf</button></li>`)}</ul></section>`}
-      <div class="two"><section><h2>${bad.length ? 'Braucht Aufmerksamkeit' : 'Alles in Ordnung'}</h2>${bad.length ? h`<ul class="list">${bad.map(([s, t, m, o]) => h`<li><div><b>${t}</b><br>${status(s)}${m && h`<br><span class="soft small">${m}</span>`}</div><button class="btn" data-open="${o}">Ansehen</button></li>`)}</ul>` : h`<p class="soft">Keine VM, App oder Node meldet ein Problem.</p>`}</section>
+      ${jobs.length > 0 && jobList(jobs)}
+      <div class="two"><section><h2>${bad.length ? 'Braucht Aufmerksamkeit' : 'Alles in Ordnung'}</h2>${bad.length ? h`<ul class="list">${bad.map(([s, t, m, o]) => h`<li><div><b>${t}</b><br>${status(s)}${m && h`<br><span class="soft small">${m}</span>`}</div>${o ? h`<button class="btn" data-open="${o}">Ansehen</button>` : h`<a class="btn" href="#speicher">Ansehen</a>`}</li>`)}</ul>` : h`<p class="soft">Keine VM, App oder Node meldet ein Problem.</p>`}</section>
       <section><h2>Letzte Warnungen</h2>${S.events.length ? h`<ul class="list">${S.events.slice(0, 5).map(e => h`<li><div><b>${e.name}</b> <span class="soft small">${ago(e.at)}</span><br><span class="small">${e.message}</span></div></li>`)}</ul>` : h`<p class="soft">Keine Warnungen in der letzten Stunde.</p>`}</section></div>`;
     },
   },
@@ -114,7 +146,9 @@ const VIEWS = {
     title: 'Speicher', icon: 'disk', count: () => S.volumes.filter(v => !v.system).length, system: true, tools: () => btn('newVolume', 'Neues Volume', { ic: 'plus', cls: 'main' }),
     render() {
       const all = S.volumes.filter(v => showSystem || !v.system), list = all.filter(v => match(v.name, v.ns, v.class, v.usedBy));
-      return h`${all.length === 0 ? empty('Noch kein Volume', 'Volumes entstehen automatisch mit jeder VM oder App, die Speicher braucht. Du kannst sie auch einzeln anlegen.', btn('newVolume', 'Volume anlegen', { cls: 'main' })) : list.length ? cells(['Name', 'Status', 'Größe', 'Verwendet von', 'Speicherklasse'], list.map(v => h`<tr data-open="${open('volume', v)}"><td><div class="nm">${chip('disk')}<div>${link('volume', v)}<br><span class="soft small">${v.ns}</span></div></div></td>${td('Status', status(volStatus(v)))}${td('Größe', bytes(v.size))}${td('Verwendet von', v.usedBy.join(', ') || h`<span class="soft">Niemandem</span>`)}${td('Klasse', v.class || '–')}</tr>`)) : nothing()}
+      const jobs = recentJobs().filter(j => /^Platte/.test(j.title));
+      return h`${drivesView()}${jobs.length > 0 && jobList(jobs)}
+      <h2>Volumes</h2>${all.length === 0 ? empty('Noch kein Volume', 'Volumes entstehen automatisch mit jeder VM oder App, die Speicher braucht. Du kannst sie auch einzeln anlegen.', btn('newVolume', 'Volume anlegen', { cls: 'main' })) : list.length ? cells(['Name', 'Status', 'Größe', 'Verwendet von', 'Speicherklasse'], list.map(v => h`<tr data-open="${open('volume', v)}"><td><div class="nm">${chip('disk')}<div>${link('volume', v)}<br><span class="soft small">${v.ns}</span></div></div></td>${td('Status', status(volStatus(v)))}${td('Größe', bytes(v.size))}${td('Verwendet von', v.usedBy.join(', ') || h`<span class="soft">Niemandem</span>`)}${td('Klasse', v.class || '–')}</tr>`)) : nothing()}
       <section><h2>Speicherklassen</h2>${S.classes.length ? h`<ul class="list">${S.classes.map(c => h`<li><div><b>${c.name}</b>${c.default && ' (Standard)'}<br><span class="soft small">${c.provisioner}, ${c.expandable ? 'Volumes lassen sich vergrößern' : 'feste Größe'}</span></div></li>`)}</ul>` : h`<p class="note bad">Keine Speicherklasse vorhanden. <a href="#einrichtung">Zur Einrichtung</a></p>`}</section>`;
     },
   },
@@ -226,10 +260,18 @@ async function load() {
     offline = e.message; if (solo) { if (S) C.sync(); return; } if (!S) { $('shell').hidden = false; put($('main'), h`<p class="note bad">${e.message}</p>`); return; }
   }
   if (solo) { document.title = `${solo[2]} – Konsole`; if (!soloOpen) { soloOpen = true; C.openConsole({ ns: solo[1], name: solo[2] }, solo[3], true); } return C.sync(); }
+  // Sobald eine Aktion beginnt oder endet, sofort neu lesen.
+  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); dKey = key; draw();
+}
+async function loadDrives(force) {
+  const due = S?.jobs.some(j => /^Platte/.test(j.title) && j.status === 'running') ? 5000 : location.hash === '#speicher' ? 10_000 : 60_000;
+  if (dBusy || !S?.setup.talosReady || (!force && Date.now() - dAt < due)) return;
+  dBusy = true; dAt = Date.now();
+  try { D = await api('GET', '/disks'); if (!D.ready) D = null; } catch (e) { if (!D) D = { failed: e.message, nodes: [] }; } finally { dBusy = false; }
   draw();
 }
 let timer, soloOpen = false;
-const loop = async () => { clearTimeout(timer); if ((!document.hidden || !$('desk').hidden) && $('login').hidden) await load(); timer = setTimeout(loop, S?.vms.some(v => vmStatus(v)[0] === 'busy') ? 2500 : 5000); };
+const loop = async () => { clearTimeout(timer); if ((!document.hidden || !$('desk').hidden) && $('login').hidden) await load(); timer = setTimeout(loop, S?.vms.some(v => vmStatus(v)[0] === 'busy') || S?.jobs.some(j => j.status === 'running') ? 2500 : 5000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loop(); });
 
 function login() {
@@ -248,7 +290,10 @@ const vmAct = (v, a, msg, body) => act('POST', `/vms/${v.ns}/${v.name}/${a}`, bo
 const nodeAct = (n, a, msg, body) => act('POST', `/nodes/${n.name}/${a}`, body || {}, msg);
 const appPath = a => `/apps/${a.kind}/${a.ns}/${a.name}`;
 const layout = g => { grid = g; try { localStorage.setItem('tvm-vms', g ? 'kacheln' : 'liste'); } catch { /* nur für diese Sitzung */ } draw(); };
+const drive = id => { const [node, dev, vol] = id.split('/'), n = D.nodes.find(x => x.name === node); return [n, n.disks.find(d => dev ? d.dev === dev : d.volume?.name === vol)]; };
 const ACT = {
+  addDisk: (_, id) => F.addDisk(...drive(id), D), removeDisk: (_, id) => F.removeDisk(...drive(id)), rebootFor: (_, id) => ACT.reboot(S.nodes.find(n => n.name === id.split('/')[0])),
+  hideDrive: (_, id) => { try { localStorage.setItem('tvm-laufwerke', JSON.stringify([...hiddenDrives(), id].slice(-50))); } catch { /* nur bis zum Neuladen */ } draw(); }, cancelJob: (_, id) => act('POST', `/jobs/${id}/cancel`, {}, 'Wird abgebrochen'),
   tiles: () => layout(true), rows: () => layout(false), show: (v, id) => openPanel(id),
   newVm: F.newVm, newApp: F.newApp, newVolume: F.newVolume, newService: F.newService, newIngress: F.newIngress, password: F.changePassword,
   logout: async () => { await api('POST', '/logout', {}); login(); },
@@ -296,7 +341,7 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', e => { if (e.target.id === 'sys') { showSystem = e.target.checked; draw(); } });
 $('search').addEventListener('input', draw);
-addEventListener('hashchange', () => { if ($('panel').open) $('panel').close(); draw(); });
+addEventListener('hashchange', () => { if (location.hash === '#speicher') loadDrives(true); if ($('panel').open) $('panel').close(); draw(); });
 F.connect(() => S, load);
 C.setup({ find: (ns, name) => S?.vms.find(v => v.ns === ns && v.name === name), busyText: v => vmStatus(v)[1], run: (a, v) => Promise.resolve(ACT[a](v)).catch(x => toast(x.message, true)) });
 loop();

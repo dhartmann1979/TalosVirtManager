@@ -11,7 +11,7 @@ const P = {
   home: '<rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="8" height="6"/><rect x="15" y="14" width="6" height="6"/>',
   vm: '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/>', app: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
   node: '<rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><path d="M7 7.5h.01M7 16.5h.01"/>',
-  disk: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  drive: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h6M17 14h.01"/>', disk: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
   net: '<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12M5 16.5V12h14v4.5"/>',
   setup: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   out: '<path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -24,6 +24,8 @@ export const icon = n => new Raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden
 const nf = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 export const num = n => nf.format(n);
 export function bytes(b) { const g = b / 2 ** 30; return g >= 1000 ? `${num(g / 1024)} TB` : g >= 1 || !b ? `${num(g)} GB` : `${num(Math.round(b / 2 ** 20))} MB`; }
+/** Laufwerksgrößen wie auf dem Etikett: 1 TB = 1000 GB. */
+export function label(b) { const g = b / 1e9; return g >= 1000 ? `${num(g / 1000)} TB` : `${Math.round(g)} GB`; }
 export function ago(t) {
   const s = (Date.now() - new Date(t)) / 1000, r = new Intl.RelativeTimeFormat('de', { numeric: 'auto' });
   return !(s >= 0 || s < 0) ? '' : s < 60 ? 'gerade eben' : s < 3600 ? r.format(-Math.round(s / 60), 'minute') : s < 86400 ? r.format(-Math.round(s / 3600), 'hour') : r.format(-Math.round(s / 86400), 'day');

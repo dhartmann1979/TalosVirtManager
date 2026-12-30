@@ -27,6 +27,10 @@ rules:
   # Hook für die Zwischenablage, nur schreibend.
   - { apiGroups: [""], resources: [configmaps], verbs: [create, patch] }
   - { apiGroups: [kubevirt.io], resources: [kubevirts], verbs: [list] }
+  # Datenträger: Longhorn und local-path erweitern.
+  - { apiGroups: [longhorn.io], resources: [nodes], verbs: [get, list, patch] }
+  - { apiGroups: [""], resources: [configmaps], resourceNames: [local-path-config], verbs: [get] }
+  - { apiGroups: [""], resources: [persistentvolumes], verbs: [list] }
   - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [get, list, create, patch, delete] }
   - { apiGroups: [networking.k8s.io], resources: [ingresses], verbs: [get, list, create, patch, delete] }
   - { apiGroups: [networking.k8s.io], resources: [ingressclasses], verbs: [list] }

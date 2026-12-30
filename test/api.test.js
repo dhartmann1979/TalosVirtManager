@@ -45,7 +45,7 @@ before(async () => {
   });
   apply([crd('kubevirt.io', 'v1', 'virtualmachines', 'VirtualMachine'), crd('kubevirt.io', 'v1', 'kubevirts', 'KubeVirt'), crd('kubevirt.io', 'v1', 'virtualmachineinstances', 'VirtualMachineInstance'), crd('kubevirt.io', 'v1', 'virtualmachineinstancemigrations', 'VirtualMachineInstanceMigration'),
     crd('cdi.kubevirt.io', 'v1beta1', 'datavolumes', 'DataVolume'), crd('snapshot.kubevirt.io', 'v1beta1', 'virtualmachinesnapshots', 'VirtualMachineSnapshot'), crd('snapshot.kubevirt.io', 'v1beta1', 'virtualmachinerestores', 'VirtualMachineRestore'),
-    crd('talos.dev', 'v1alpha1', 'serviceaccounts', 'ServiceAccount')]);
+    crd('longhorn.io', 'v1beta2', 'nodes', 'Node'), crd('talos.dev', 'v1alpha1', 'serviceaccounts', 'ServiceAccount')]);
   kubectl(['apply', '-f', '-'], fs.readFileSync(new URL('../deploy/install.yaml', import.meta.url)));
   apply([
     { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'kubevirt' } }, { apiVersion: 'kubevirt.io/v1', kind: 'KubeVirt', metadata: { name: 'kubevirt', namespace: 'kubevirt' }, spec: { configuration: { developerConfiguration: { featureGates: ['Snapshot', 'Sidecar'] } } } },
@@ -69,7 +69,7 @@ before(async () => {
   await new Promise(r => front.listen(FRONT, r)); procs.push({ kill: () => { front.close(); front.closeAllConnections(); } });
 
   const token = kubectl(['-n', 'talos-virt-manager', 'create', 'token', 'talosvirtmanager']).trim();
-  app = spawn(process.execPath, ['server/index.js'], { cwd: new URL('..', import.meta.url), env: { PATH: process.env.PATH, KUBE_SERVER: `http://127.0.0.1:${FRONT}`, KUBE_TOKEN: token, POD_NAMESPACE: 'talos-virt-manager', PORT: APP, TALOSCONFIG: '/nirgends' } });
+  app = spawn(process.execPath, ['server/index.js'], { cwd: new URL('..', import.meta.url), env: { PATH: process.env.PATH, KUBE_SERVER: `http://127.0.0.1:${FRONT}`, KUBE_TOKEN: token, POD_NAMESPACE: 'talos-virt-manager', PORT: APP, TALOSCONFIG: f('talosconfig'), TALOSCTL: new URL('./fixtures/talosctl.mjs', import.meta.url).pathname } });
   app.stdout.on('data', d => { output += d; }); app.stderr.on('data', d => { output += d; }); procs.push(app);
   for (let i = 0; !output.includes('"ready"'); i++) { if (i > 60) throw new Error(output); await sleep(250); }
 }, { timeout: 120_000 });
@@ -179,6 +179,26 @@ test('Nodes sperren, räumen und nach Neustart freigeben', async () => {
   kubectl(['annotate', 'node', 'node-a', 'talosvirtmanager.io/uncordon-after-boot=boot-0']);
   for (let i = 0; i < 25 && (await state()).nodes[0].cordoned; i++);
   assert.equal((await state()).nodes[0].cordoned, false);
+});
+test('Laufwerk einbinden, auslagern, entfernen', { timeout: 120_000 }, async () => {
+  const size = 1e12; fs.writeFileSync(f('talos.json'), JSON.stringify({ at: new Date().toISOString(), volumes: [], disks: [{ id: 'sda', serial: 'SYS', size, sig: ['gpt'] }, { id: 'sdb', serial: 'NEU', size, sig: [] }, { id: 'sdc', serial: 'ALT', size, sig: ['gpt', 'xfs'] }] }));
+  fs.writeFileSync(f('talosconfig'), 'x');
+  apply([{ apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'longhorn-system' } }, { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'local-path-storage' } }]);
+  apply([{ apiVersion: 'longhorn.io/v1beta2', kind: 'Node', metadata: { name: 'node-a', namespace: 'longhorn-system' }, spec: { disks: {} } }, { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'local-path-config', namespace: 'local-path-storage' }, data: { 'config.json': '{"nodePathMap":[]}' } }]);
+  const lh = status => kubectl(['-n', 'longhorn-system', 'patch', 'nodes.longhorn.io', 'node-a', '--subresource=status', '--type=merge', '-p', JSON.stringify({ status: { diskStatus: { 'ssd-1': status } } })]);
+  const see = async () => Object.fromEntries((await ok('GET', '/disks')).nodes[0].disks.map(d => [d.dev, d])), done = async () => { for (;;) { const j = (await state()).jobs[0]; if (j.status !== 'running') return j; } };
+  assert.deepEqual(Object.values(await see()).map(d => d.state), ['system', 'free', 'data']);
+  assert.equal((await call('POST', '/disks/node-a/sda/wipe', { serial: 'SYS', size, confirm: 'sda' })).status, 409, 'Systemplatte ist tabu');
+  assert.equal((await call('POST', '/disks/node-a/sdb/add', { name: 'x', target: 'mount', serial: 'ANDERE', size })).status, 409, 'umgesteckt');
+  assert.equal((await call('POST', '/disks/node-a/sdc/add', { name: 'x', target: 'mount', serial: 'ALT', size })).status, 400, 'Löschen nur mit Bestätigung');
+  await ok('POST', '/disks/node-a/sdb/add', { name: 'ssd-1', target: 'longhorn', serial: 'NEU', size });
+  lh({ storageMaximum: 100, storageAvailable: 60, storageScheduled: 5, scheduledReplica: { r1: 5 }, conditions: [{ type: 'Ready', status: 'True' }] }); assert.equal((await done()).status, 'done');
+  assert.deepEqual([(await see()).sdb.state, (await see()).sdb.volume.use.kind], ['used', 'longhorn']);
+  await ok('POST', '/disks/node-a/sdc/add', { name: 'alt-1', target: 'local', serial: 'ALT', size, confirm: 'sdc' }); const j = await done(); assert.equal(j.status, 'done', j.log); assert.match(kubectl(['-n', 'local-path-storage', 'get', 'configmap', 'local-path-config', '-o', 'yaml']), /var.mnt.alt-1/);
+  await ok('POST', '/disks/node-a/ssd-1/remove', { wipe: true }); assert.equal((await call('POST', '/disks/node-a/alt-1/remove', {})).status, 409, 'nur eine Aktion je Node');
+  await sleep(6000); assert.equal((await state()).jobs[0].status, 'running', 'wartet auf Longhorn'); lh({ storageScheduled: 0, scheduledReplica: { r1: null } });
+  const e = await done(); assert.equal(e.status, 'done', e.log); const spec = JSON.parse(kubectl(['-n', 'longhorn-system', 'get', 'nodes.longhorn.io', 'node-a', '-o', 'json'])).spec; assert.deepEqual(spec.disks, {}); assert.equal((await see()).sdb.state, 'free');
+  fs.rmSync(f('talosconfig'));
 });
 test('Fremde Pfade und Selbstzerstörung sind gesperrt', async () => {
   assert.equal((await call('DELETE', '/apps/deployment/talos-virt-manager/talosvirtmanager')).status, 400);

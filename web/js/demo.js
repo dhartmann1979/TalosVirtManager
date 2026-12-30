@@ -57,6 +57,33 @@ function job(n, title, run) {
   const j = { id: crypto.randomUUID?.() || String(Math.random()), node: n.name, title, status: 'running', started: new Date().toISOString(), log: '' };
   S.jobs.unshift(j); run(t => { j.log += `${t}\n`; }, () => { j.status = 'done'; j.ended = new Date().toISOString(); });
 }
+// Laufwerke
+const drv = (dev, kind, size, model, serial, state, volume) => ({ dev, kind, size: size * 1e9, model, serial, state, usb: kind === 'USB', ...(volume && { volume }) });
+const dvol = (name, kind, size, used, extra) => ({ name, phase: 'ready', path: `/var/mnt/${name}`, use: { kind, key: name, max: size * 0.95e9, free: (size * 0.95 - used) * 1e9, scheduled: used * 1e9, replicas: used ? 4 : 0, evicting: false, active: true, ...extra } });
+const DISKS = { ready: true, longhorn: true, local: true, nodes: [
+  { name: 'talos-01', known: true, disks: [drv('sda', 'SSD', 250, 'Beispiel SSD 250', 'S1-0001', 'system'), drv('nvme0n1', 'NVMe', 1000, 'Beispiel NVMe 1T', 'N1-1001', 'used', dvol('nvme-1', 'longhorn', 1000, 412))] },
+  { name: 'talos-02', known: true, disks: [drv('sda', 'SSD', 250, 'Beispiel SSD 250', 'S1-0002', 'system'), drv('nvme0n1', 'NVMe', 1000, 'Beispiel NVMe 1T', 'N1-1002', 'used', dvol('nvme-1', 'longhorn', 1000, 655)), drv('nvme1n1', 'NVMe', 4000, 'Beispiel NVMe 4T', 'N4-7734', 'free')] },
+  { name: 'talos-03', known: true, disks: [drv('sda', 'SSD', 250, 'Beispiel SSD 250', 'S1-0003', 'system'), drv('nvme0n1', 'NVMe', 1000, 'Beispiel NVMe 1T', 'N1-1003', 'used', dvol('nvme-1', 'longhorn', 1000, 530)), { ...drv('sdb', 'HDD', 8000, 'Beispiel HDD 8T', 'H8-2210', 'data'), content: 'ntfs, Alte Sicherung' }] },
+] };
+const pools = () => { for (const n of DISKS.nodes) n.pool = n.disks.reduce((a, d) => d.volume?.use.kind === 'longhorn' ? { max: a.max + d.volume.use.max, free: a.free + d.volume.use.free } : a, { max: 0, free: 0 }); return DISKS; };
+function diskJob(n, p, b) {
+  const act = p[3], d = n.disks.find(x => act === 'remove' ? x.volume?.name === p[2] : x.dev === p[2]), node = { name: n.name };
+  if (act === 'add') {
+    if (!/^[a-z0-9]([a-z0-9-]{0,28}[a-z0-9])?$/.test(b.name || '')) fail('Name: Kleinbuchstaben, Ziffern und Bindestriche, höchstens 30 Zeichen.');
+    if (n.disks.some(x => x.volume?.name === b.name)) fail('Diesen Namen gibt es auf dem Node schon.');
+    if (d.state === 'data' && b.confirm !== d.dev) fail(`Auf der Platte sind Daten. Bestätige das Löschen mit „${d.dev}“.`);
+    return job(node, 'Platte einbinden', (log, done) => {
+      if (d.state === 'data') log(`${d.dev} wird gelöscht.`); log('Talos richtet die Platte ein.'); Object.assign(d, { state: 'used', volume: { ...dvol(b.name, b.target, d.size / 1e9, 0), phase: 'waiting' } });
+      later(3500, () => { d.volume.phase = 'ready'; log(`Bereit unter ${d.volume.path}.`); if (b.target === 'longhorn') log('Longhorn nutzt die Platte.'); done(); });
+    });
+  }
+  return job(node, 'Platte entfernen', (log, done) => {
+    const j = S.jobs[0], u = d.volume.use, end = () => { delete d.volume; d.state = b.wipe ? 'free' : 'data'; d.content = 'xfs'; log('Die Platte kann jetzt gezogen werden.'); j.cancellable = false; done(); };
+    if (u.kind !== 'longhorn') return later(2000, end);
+    j.cancellable = true; u.evicting = true; log('Longhorn verschiebt die Daten auf andere Platten.');
+    const t = setInterval(() => { if (j.cancelled) { clearInterval(t); u.evicting = false; j.cancellable = false; log('Abgebrochen. Die Platte wird wieder normal genutzt.'); j.status = 'failed'; j.ended = new Date().toISOString(); } else if (u.replicas > 0) { u.replicas--; log(u.replicas ? `Noch ${u.replicas} Kopien auf der Platte.` : 'Alle Kopien sind verschoben.'); } else { clearInterval(t); end(); } }, 1800);
+  });
+}
 const need = (o, w) => o || fail(`${w} nicht gefunden.`);
 const name = v => /^[a-z0-9]([-a-z0-9]{0,48}[a-z0-9])?$/.test(v || '') ? v : fail('Name: nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 50 Zeichen.');
 const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.namespaces, v].sort(); return v; };
@@ -68,6 +95,9 @@ export async function handle(method, url, b) {
   const [path] = url.split('?'), p = path.slice(1).split('/');
   if (path === '/state') return S;
   if (path === '/images') return IMAGES;
+  if (path === '/disks') return pools();
+  if (p[0] === 'disks') { if (S.jobs.some(j => j.node === p[1] && j.status === 'running')) fail('Auf diesem Node läuft bereits eine Aktion.'); diskJob(DISKS.nodes.find(n => n.name === p[1]), p, b); return {}; }
+  if (p[0] === 'jobs') { S.jobs.find(j => j.id === p[1]).cancelled = true; return {}; }
   if (path === '/password') return fail('In der Demo gibt es kein Konto.');
   if (p[0] === 'yaml') { const o = [...S.vms, ...S.apps, ...S.volumes, ...S.services].find(x => x.ns === p[2] && x.name === p[3]); return { yaml: `# Beispielausgabe der Demo\nkind: ${p[1]}\nmetadata:\n  name: ${o.name}\n  namespace: ${o.ns}\n` }; }
   if (p[0] === 'logs') return { text: Array.from({ length: 14 }, (_, i) => `${at(14 - i).slice(0, 19)}  INFO  Anfrage ${1040 + i} in ${12 + i * 3 % 40} ms beantwortet`).join('\n') };

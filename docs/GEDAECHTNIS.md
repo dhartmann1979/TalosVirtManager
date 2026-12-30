@@ -2,6 +2,20 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Laufwerke (30.12.2026, Version 0.4.0)
+
+Wunsch des Nutzers: Speicher verwalten, wenn Hardware nachgesteckt wird. Umgesetzt in `server/disks.js`, Ansicht unter „Speicher“.
+- **Einbinden:** Talos formatiert mit einem `UserVolumeConfig` (XFS, ganze Platte, `/var/mnt/NAME`), ohne Neustart. Danach übernimmt Longhorn (`spec.disks` am Longhorn-Node) oder local-path (`nodePathMap`). Beides wird erkannt, keines installiert. Braucht Talos 1.10.
+- **Auswahl der Platte** über WWID, Seriennummer oder `/dev/disk/by-id`, nie über `sdb`. Vor jeder Aktion prüft der Server, ob am Anschluss noch dieselbe Platte steckt.
+- **Schutz:** Systemplatte, iSCSI, Longhorn-, Ceph-, ZFS-, LVM- und RAID-Platten werden nie zum Löschen angeboten. Longhorn-Volumes erscheinen auf dem Node selbst als Platte, sie zu löschen würde VMs zerstören.
+- **Entfernen:** Longhorn verschiebt erst alle Kopien (`evictionRequested`), abbrechbar, höchstens 24 Stunden. Sonst nur, wenn weder Volume noch Pod den Pfad nutzt.
+- Am echten Talos 1.15 in QEMU beobachtet:
+  - Altdaten lassen die Einrichtung scheitern (`phase: failed`), die Platte muss vorher gelöscht sein. Benutzte Platten verweigert `wipe disk`.
+  - Nach dem Löschen kann eine ältere Kennung auftauchen (XFS unter GPT). Deshalb löschen, bis nichts mehr erkannt wird.
+  - Eine gezogene Platte bleibt im `VolumeStatus` auf `ready`, auch nach dem Wiedereinstecken. Erkannt wird das am Zeitstempel: Platte neuer als Volume heißt Neustart nötig.
+  - `talosctl get` mit mehreren Nodes liefert gar nichts, wenn einer fehlt. Deshalb je Node einzeln, höchstens zwei gleichzeitig wegen des Arbeitsspeichers.
+- **Geprüft:** ganzer Ablauf der App gegen echtes Talos 1.15 im Wartungsmodus mit nachgesteckten Platten, Longhorn mit echtem Schema, aber nachgestelltem Verhalten. **Noch nicht geprüft:** echtes Longhorn und local-path, ein installierter Node, echte NVMe-, SAS- und USB-Hardware.
+
 ## Grafische Oberflächen und Zwischenablage (30.12.2026, Version 0.3.0)
 
 - **KubeVirt 1.10 hat kein Feld für die Zwischenablage über VNC.** QEMU kann es mit `qemu-vdagent`. Der Kanal kommt deshalb über einen Sidecar-Hook in die VM-Definition: Annotation `hooks.kubevirt.io/hookSidecars` an der VM-Vorlage, Skript in der ConfigMap `talosvirtmanager-clipboard` im Bereich der VM. Fremde Hooks an der VM bleiben erhalten.
@@ -68,5 +82,6 @@ Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit
 - Test auf echtem Talos-Cluster
 - Eigenes Zertifikat hinterlegen
 - VMs direkt ins Netzwerk hängen (Multus, Bridge), bisher nur Pod-Netz mit Freigaben
+- Longhorn auf Wunsch gleich mitinstallieren (braucht Systemerweiterungen iscsi-tools und util-linux-tools auf den Nodes)
 - Zusätzliche Festplatten an VMs, Backup auf externen Speicher
 - Kubernetes-Upgrade über die Oberfläche

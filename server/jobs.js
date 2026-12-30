@@ -11,14 +11,20 @@ const self = process.env.POD_NAME;
 
 export const cordon = (node, on, annotations) => merge(url('node', null, node), { spec: { unschedulable: on || null }, ...(annotations && { metadata: { annotations } }) });
 
-function start(node, title, work) {
+export function start(node, title, work, after = () => {}, extra = {}) {
   if (jobs.some(j => j.node === node && j.status === 'running')) throw conflict('Auf diesem Node läuft bereits eine Aktion.');
-  const job = { id: crypto.randomUUID(), node, title, status: 'running', started: new Date().toISOString(), log: '' };
+  const job = { id: crypto.randomUUID(), node, title, status: 'running', started: new Date().toISOString(), log: '', ...extra };
   const log = t => { job.log = (job.log + (t.endsWith('\n') ? t : `${t}\n`)).slice(-20_000); };
   jobs.unshift(job); jobs.splice(20);
-  work(log).then(() => { job.status = 'done'; }, e => { job.status = 'failed'; log(`Fehler: ${e.message}`); })
-    .finally(() => { job.ended = new Date().toISOString(); invalidate(); });
+  work(log, job).then(() => { job.status = 'done'; }, e => { job.status = 'failed'; log(`Fehler: ${e.message}`); })
+    .finally(() => { job.ended = new Date().toISOString(); job.cancellable = false; invalidate(); after(); });
   return job;
+}
+
+export function cancel(id) {
+  const j = jobs.find(x => x.id === id);
+  if (!j?.cancellable || j.status !== 'running') throw conflict('Diese Aktion lässt sich nicht mehr abbrechen.');
+  j.cancelled = true; j.log += 'Wird abgebrochen.\n'; return {};
 }
 
 export function evictable(p) {
@@ -54,7 +60,7 @@ async function find(name) {
 function protectEtcd(n, s) {
   if (!n.controlPlane) return;
   const others = s.nodes.filter(x => x.controlPlane && x.name !== n.name);
-  const bad = others.find(x => !x.ready || jobs.some(j => j.node === x.name && j.status === 'running' && j.title !== 'Räumen'));
+  const bad = others.find(x => !x.ready || jobs.some(j => j.node === x.name && j.status === 'running' && ['Neustart', 'Herunterfahren', 'Talos-Upgrade'].includes(j.title)));
   if (bad) throw conflict(`${bad.name} ist gerade nicht verfügbar. Es darf immer nur ein Steuerungs-Node gleichzeitig ausfallen.`);
 }
 async function awaitBoot(name, boot, log) {

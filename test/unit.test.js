@@ -6,6 +6,8 @@ import * as m from '../server/manifests.js';
 import { qty, build } from '../server/state.js';
 import { redact, parseServices, upgradeArgs } from '../server/talos.js';
 import { evictable } from '../server/jobs.js';
+import * as disks from '../server/disks.js';
+import { parseStream } from '../server/talos.js';
 
 import { strokes, missing, typeText, LAYOUTS } from '../web/js/keys.js';
 import { closeFrame } from '../server/console.js';
@@ -87,4 +89,34 @@ test('Hook-Skript ergänzt den Kanal genau einmal und lässt alles andere unver�
   const { execFileSync } = await import('node:child_process'), run = x => execFileSync('sh', ['-c', m.CLIP_SCRIPT, 'hook', '--vmi', '{}', '--domain', x]).toString();
   const xml = '<domain><devices><a/></devices><x>100% $HOME `id` \\n "q"</x></domain>', out = run(xml);
   assert.match(out, /com\.redhat\.spice\.0/); assert.equal(out.replace(/<channel type='qemu-vdagent'>.*?<\/channel>/, ''), xml); assert.equal(run(out), out); assert.equal(run('<domain/>'), '<domain/>');
+});
+const meta = (id, at = '2026-01-01T00:00:00Z') => ({ id, created: at, updated: at });
+const disk = (id, o = {}, at) => ({ metadata: meta(id, at), spec: { dev_path: `/dev/${id}`, size: 1e12, serial: `S-${id}`, transport: 'sata', bus_path: '/pci0000:00/x', ...o } });
+const look = (d, { found = [], volumes = [], system = 'sda', lh, paths = [] } = {}) => disks.model({ disks: d, system: [{ spec: { diskID: system } }], found, volumes }, lh, paths).disks;
+test('Laufwerke: fremde und virtuelle Platten werden nie zum Löschen angeboten', () => {
+  const d = look([disk('sda'), disk('sdb', { transport: 'iscsi' }), disk('sdc', { bus_path: '/platform/host7/session1/target7:0:0/7:0:0:1' }), disk('sdd', { model: 'VIRTUAL-DISK' }), disk('rbd0'), disk('loop0', { readonly: true }), disk('dm-0', { device_mapper_kind: 'crypt', secondary_disks: ['sdg'] }), disk('sr0', { cdrom: true }), disk('sde'), disk('sdf'), disk('sdg'), disk('sdh')],
+    { found: [{ metadata: meta('sde'), spec: { name: 'bluestore' } }, { metadata: meta('sdf1'), spec: { name: 'xfs', parent: 'sdf', dev_path: '/dev/sdf1' } }], volumes: [{ metadata: meta('EPHEMERAL'), spec: { phase: 'ready', type: 'partition', location: '/dev/sdf1', parentLocation: '/dev/sdf' } }] });
+  assert.deepEqual(d.map(x => [x.dev, x.state]), [['sda', 'system'], ['sde', 'protected'], ['sdf', 'protected'], ['sdg', 'protected'], ['sdh', 'free']]);
+});
+test('Laufwerke: Daten, gezogen, wieder gesteckt', () => {
+  const vol = { metadata: meta('u-a', '2026-01-02T00:00:00Z'), spec: { phase: 'ready', type: 'partition', location: '/dev/sdb1', parentLocation: '/dev/sdb', size: 5 } }, opt = { volumes: [vol] };
+  assert.equal(look([disk('sda'), disk('sdb')], opt)[1].state, 'used'); assert.equal(look([disk('sda'), disk('sdb', {}, '2026-01-03T00:00:00Z')], opt)[1].state, 'stale');
+  assert.deepEqual(look([disk('sda')], opt)[1].state, 'missing'); assert.equal(look([disk('sda')], opt)[1].volume.name, 'a');
+  const x = look([disk('sdb')], { found: [{ metadata: meta('sdb'), spec: { name: 'ext4', label: 'ALT' } }] })[0]; assert.deepEqual([x.state, x.content], ['data', 'ext4']);
+});
+test('Laufwerke: Auswahlregel ist eindeutig und maskiert', () => {
+  const a = { wwid: 'naa.1', serial: 'X' }, b = { wwid: 'naa.1', serial: 'Y"z' }, c = { serial: 'X', symlinks: ['/dev/disk/by-id/usb-1'] }, all = [a, b, c, {}];
+  assert.equal(disks.selector({ wwid: 'naa.9' }, [{ wwid: 'naa.9' }]), 'disk.wwid == "naa.9"'); assert.equal(disks.selector(b, all), 'disk.serial == "Y\\"z"');
+  assert.equal(disks.selector(c, all), '"/dev/disk/by-id/usb-1" in disk.symlinks'); assert.equal(disks.selector({}, all), null);
+});
+test('local-path: eigener Eintrag übernimmt die Standardpfade', () => {
+  const j = '{"nodePathMap":[{"node":"DEFAULT_PATH_FOR_NON_LISTED_NODES","paths":["/opt/x"]}],"y":1}', plus = disks.editPaths(j, 'n1', '/var/mnt/a', true);
+  assert.deepEqual(JSON.parse(plus).nodePathMap[1], { node: 'n1', paths: ['/opt/x', '/var/mnt/a'] }); assert.deepEqual(JSON.parse(disks.editPaths(plus, 'n1', '/var/mnt/a', false)).nodePathMap[1].paths, ['/opt/x']); assert.equal(disks.editPaths(j, 'n1', '/a', false), j);
+});
+test('Laufwerke: wer nutzt den Pfad noch', () => {
+  const pv = (path, node) => ({ metadata: { name: 'pv' }, spec: { local: { path }, claimRef: { name: 'daten' }, nodeAffinity: { required: { nodeSelectorTerms: [{ matchExpressions: [{ values: [node] }] }] } } } }), pod = { metadata: { name: 'p' }, spec: { nodeName: 'n1', volumes: [{ hostPath: { path: '/var/mnt/a/x' } }] }, status: {} };
+  assert.deepEqual(disks.users('/var/mnt/a', 'n1', [pv('/var/mnt/a/1', 'n1'), pv('/var/mnt/a/1', 'n2'), pv('/var/mnt/ab', 'n1')], [pod]), ['daten', 'p']);
+});
+test('Ausgabe von talosctl mit mehreren JSON-Dokumenten', () => {
+  assert.deepEqual(parseStream('{\n    "a": {\n        "b": 1\n    }\n}\n{\n    "a": 2\n}\n'), [{ a: { b: 1 } }, { a: 2 }]); assert.deepEqual(parseStream(''), []);
 });

@@ -5,6 +5,7 @@ import { state } from './state.js';
 import * as m from './manifests.js';
 import * as talos from './talos.js';
 import * as jobs from './jobs.js';
+import * as disks from './disks.js';
 import { screenshot } from './console.js';
 import { changePassword } from './auth.js';
 
@@ -135,6 +136,13 @@ export const routes = {
   'GET /nodes/:name/services': async p => talos.services(await nodeIp(p.name)),
   'GET /nodes/:name/dmesg': async p => ({ text: await talos.dmesg(await nodeIp(p.name)) }),
   'GET /nodes/:name/config': async p => ({ text: await talos.config(await nodeIp(p.name)) }),
+
+  // Datenträger
+  'GET /disks': () => disks.overview(),
+  'POST /disks/:node/:dev/add': (p, b) => disks.add(p.node, p.dev, b),
+  'POST /disks/:node/:dev/wipe': (p, b) => disks.wipe(p.node, p.dev, b),
+  'POST /disks/:node/:name/remove': (p, b) => disks.remove(p.node, p.name, b),
+  'POST /jobs/:id/cancel': p => jobs.cancel(p.id),
 
   // Speicher und Netzwerk
   'POST /volumes': async (p, b) => { const o = m.volume(b); await ensureNamespace(b.ns); return post(url('volume', b.ns), o); },
