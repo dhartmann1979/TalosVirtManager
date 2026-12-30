@@ -25,7 +25,7 @@ Weboberfläche für Talos Linux mit KubeVirt. Node.js ohne Framework, Oberfläch
 - `server/disks.js` Laufwerke (Talos, Longhorn, local-path). Hier wird gelöscht: Schutzregeln nur mit Test ändern
 - `server/backup.js` Backup auf NAS oder S3, Zeitplan, Wiederherstellung. Hier wird gelöscht: Regeln nur mit Test ändern
 - `server/console.js` und `web/js/console.js` VM-Konsolen, `keys.js` Tastatur, `layouts.js` erzeugt mit `tools/tastatur.py`, `demo-screen.js` nachgestellte Bildschirme
-- `web/js/app.js` Ansichten und Aktionen, `forms.js` Formulare, `ui.js` Bausteine, `demo.js` nachgestellter Cluster
+- `web/js/app.js` Ansichten und Aktionen, `forms.js` Formulare, `ui.js` Bausteine, `demo.js` nachgestellter Cluster, `theme.js` hell oder dunkel
 
 ## Prüfen
 `npm test`, `ENVTEST=… npm run test:api`, `shellcheck install.sh`, `bash test/install.test.sh`, dann `npm run demo` im Browser ansehen (hell, dunkel, 390 px).

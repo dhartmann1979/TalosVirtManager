@@ -147,7 +147,7 @@ test('Vorschaubild kommt als PNG und wird kurz zwischengespeichert', async () =>
 });
 test('Bibliotheken: nur die freigegebenen sind lesbar', async () => {
   const code = p => new Promise(r => https.get({ host: '127.0.0.1', port: APP, path: p, rejectUnauthorized: false }, x => { x.resume(); r(x.statusCode); }));
-  assert.equal(await code('/vendor/xterm/lib/xterm.mjs'), 200); assert.equal(await code('/vendor/yaml/dist/index.js'), 404); assert.equal(await code('/vendor/xterm/%2e%2e/%2e%2e/yaml/dist/index.js'), 404);
+  assert.equal(await code('/vendor/xterm/lib/xterm.mjs'), 200); assert.equal(await code('/vendor/poppins/files/poppins-latin-400-normal.woff2'), 200); assert.equal(await code('/vendor/yaml/dist/index.js'), 404); assert.equal(await code('/vendor/xterm/%2e%2e/%2e%2e/yaml/dist/index.js'), 404);
 });
 test('App mit Volume, Dienst und Ingress', async () => {
   await ok('POST', '/apps', { name: 'wiki', ns: 'apps', image: 'nginx:1.29', replicas: 1, port: 80, expose: 'NodePort', volumeSize: 5, volumePath: '/data', env: [{ name: 'A', value: 'b' }] });

@@ -43,7 +43,7 @@ rules:
   - { apiGroups: [networking.k8s.io], resources: [ingressclasses], verbs: [list] }
   - { apiGroups: [storage.k8s.io], resources: [storageclasses], verbs: [list] }
   - { apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshotclasses], verbs: [list] }
-  - { apiGroups: [metrics.k8s.io], resources: [nodes], verbs: [get, list] }
+  - { apiGroups: [metrics.k8s.io], resources: [nodes, pods], verbs: [get, list] }
   - { apiGroups: [kubevirt.io], resources: [virtualmachines], verbs: [get, list, create, patch, delete] }
   - { apiGroups: [kubevirt.io], resources: [virtualmachineinstances], verbs: [get, list] }
   - { apiGroups: [kubevirt.io], resources: [virtualmachineinstancemigrations], verbs: [list, create] }
@@ -97,7 +97,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: talosvirtmanager
-          image: ghcr.io/dhartmann1979/talosvirtmanager:0.6.0
+          image: ghcr.io/dhartmann1979/talosvirtmanager:0.7.0
           imagePullPolicy: IfNotPresent
           env:
             - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }

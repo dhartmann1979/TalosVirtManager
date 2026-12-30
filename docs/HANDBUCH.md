@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.6.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.7.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -34,11 +34,11 @@ Stand: Version 0.6.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Nam
    ```
 
 2. Die angezeigte Adresse öffnen (`https://NODE-IP:30443`) und die Zertifikatswarnung des Browsers bestätigen.
-3. Mit dem angezeigten Passwort anmelden und es unter **Einrichtung** ändern.
+3. Mit dem angezeigten Passwort anmelden und es über das Konto-Symbol oben rechts ändern.
 4. Unter **Einrichtung** prüfen, ob alles auf „Bereit“ steht. Steht dort **Nodes vorbereiten**, klicke darauf.
 5. Unter **VMs** auf **Neue VM** klicken, Namen und Passwort eingeben, **VM anlegen**.
 
-Die VM lädt ihr Betriebssystem und startet von selbst. Ein Klick auf ihre Kachel öffnet die Konsole.
+Die VM lädt ihr Betriebssystem und startet von selbst. Unter **VMs** öffnet der Knopf mit dem Bildschirm die Konsole.
 
 ## 2. Installieren
 
@@ -106,6 +106,20 @@ Diese Seite zeigt, ob dem Cluster etwas fehlt. **Bereit** heißt: nichts zu tun.
 
 ## 5. Übersicht
 
+### Kopfleiste
+
+![Kopfleiste mit Suche und Symbolen](bilder/kopfleiste.png)
+
+Sie ist auf jeder Seite da:
+
+1. **Suche über alles.** Findet VMs, Apps, Nodes, Volumes und Freigaben nach Name, Bereich oder Adresse. Die Taste `/` springt hinein, Enter öffnet den ersten Treffer.
+2. **Laufende Arbeiten** wie Backups, Umzüge von Daten und Neustarts.
+3. **Meldungen.** Die Zahl zeigt, wie viel gerade nicht stimmt. Ein Klick führt direkt hin.
+4. **Helles oder dunkles Design.** Dein Browser merkt sich die Wahl.
+5. **Konto.** Passwort ändern und abmelden.
+
+### Startseite
+
 ![Übersicht mit nummerierten Bereichen](bilder/uebersicht.png)
 
 1. **Neue Laufwerke.** Ein Hinweis erscheint, sobald eine Platte nachgesteckt wurde. Mit dem Kreuz blendest du ihn aus.
@@ -119,18 +133,27 @@ Laufen gerade Arbeiten an Nodes, erscheint zusätzlich **Laufende Arbeiten** mit
 
 Auf dem Handy liegt das Menü unten:
 
-<img src="bilder/handy.png" alt="VM-Kacheln auf dem Handy mit Menü am unteren Rand" width="300">
+<img src="bilder/handy.png" alt="Liste der VMs auf dem Handy mit Menü am unteren Rand" width="300">
 
 ## 6. Virtuelle Maschinen
 
 ![Seite Virtuelle Maschinen mit nummerierten Bedienelementen](bilder/vms.png)
 
-1. **Suchen** nach Name, System, Node, Adresse oder Status.
+1. **Liste filtern** nach Name, System, Node, Adresse oder Status.
 2. **Kacheln oder Liste.** Dein Browser merkt sich die Wahl.
 3. **Neue VM** anlegen.
-4. **Vorschau des Bildschirms.** Ein Klick öffnet die Konsole.
+4. **Mehrere VMs auf einmal.** Links ankreuzen, Aktion wählen, **Ausführen**. Möglich sind Starten, Herunterfahren, Neu starten und Jetzt sichern. VMs, zu denen die Aktion gerade nicht passt, werden übersprungen.
 5. **Name.** Ein Klick öffnet die Details.
-6. **Ausgeschaltete VM.** Ein Klick auf die graue Fläche schaltet sie ein.
+6. **Auslastung.** CPU und Arbeitsspeicher, die die VM gerade braucht. Ab 90 % wird der Ring rot. Dafür müssen unter **Einrichtung** die Messwerte bereit sein.
+7. **Schnellzugriff:** Konsole, Neustart, Herunterfahren oder Starten.
+
+Ein Klick auf eine Spaltenüberschrift sortiert die Liste, ein zweiter dreht die Reihenfolge um. Das geht auch bei Apps, Nodes und Volumes.
+
+> Der Arbeitsspeicher einer VM wirkt oft voll, obwohl darin noch Platz ist: Betriebssysteme nutzen freien Speicher als Zwischenspeicher und geben ihn nicht zurück.
+
+**Kacheln** zeigen eine Vorschau des Bildschirms. Ein Klick darauf öffnet die Konsole, bei ausgeschalteten VMs startet er sie:
+
+![VMs als Kacheln mit Vorschau der Bildschirme](bilder/vms-kacheln.png)
 
 ### Eine VM anlegen
 
@@ -259,9 +282,14 @@ In den Details kannst du die App **neu starten**, die **Version ändern**, **ska
 
 ## 9. Nodes
 
-![Karten der Nodes mit Auslastung](bilder/nodes.png)
+![Liste der Nodes mit Auslastung, nummeriert](bilder/nodes.png)
 
-Jede Karte ist ein Server im Cluster. *Steuerung* verwaltet den Cluster, *Arbeit* führt nur VMs und Apps aus. Ein Klick öffnet die Details.
+Jede Zeile ist ein Server im Cluster. *Steuerung* verwaltet den Cluster, *Arbeit* führt nur VMs und Apps aus.
+
+1. **Name.** Ein Klick öffnet die Details.
+2. **Ressourcen.** Was genutzt wird und was vorhanden ist.
+3. **Auslastung** von CPU, Arbeitsspeicher und den Platten in Longhorn. Ab 90 % wird der Ring rot.
+4. **Neu starten.** Räumt den Node zuerst.
 
 <img src="bilder/node-details.png" alt="Details eines Nodes mit nummerierten Knöpfen" width="560">
 
@@ -441,8 +469,8 @@ Lege zuerst eine Freigabe an, *Nur im Cluster* genügt. Dann auf **Webadresse** 
 **Wer sich anmelden kann, steuert den ganzen Cluster samt Nodes.** Deshalb:
 
 - Port 30443 nur im internen Netz oder über ein VPN erreichbar machen, nie direkt aus dem Internet.
-- Das erzeugte Passwort unter **Einrichtung → Passwort ändern** ersetzen. Es braucht mindestens 12 Zeichen, und alle anderen Anmeldungen enden dabei.
-- An fremden Rechnern **Abmelden** klicken.
+- Das erzeugte Passwort über das Konto-Symbol oben rechts ersetzen. Es braucht mindestens 12 Zeichen, und alle anderen Anmeldungen enden dabei.
+- An fremden Rechnern abmelden: Konto-Symbol oben rechts, **Abmelden**.
 
 **Eigenes Zertifikat** hinterlegen, es gilt nach spätestens zehn Minuten:
 

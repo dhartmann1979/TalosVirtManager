@@ -17,8 +17,8 @@ import { upgrade } from './console.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(root, 'web'), MODULES = path.join(root, 'node_modules');
 // Nur diese Bibliotheken sind von außen lesbar.
-const VENDOR = { novnc: '@novnc/novnc', xterm: '@xterm/xterm', 'xterm-fit': '@xterm/addon-fit', 'xterm-search': '@xterm/addon-search' };
-const TYPES = { '.mjs': 'text/javascript; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const VENDOR = { novnc: '@novnc/novnc', xterm: '@xterm/xterm', 'xterm-fit': '@xterm/addon-fit', 'xterm-search': '@xterm/addon-search', poppins: '@fontsource/poppins' };
+const TYPES = { '.mjs': 'text/javascript; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
 const log = o => console.log(JSON.stringify({ time: new Date().toISOString(), ...o }));
 
 const table = Object.entries(routes).map(([key, fn]) => {

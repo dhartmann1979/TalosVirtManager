@@ -5,6 +5,7 @@
 <title>TalosVirtManager</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
+<script src="js/theme.js"></script>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -12,9 +13,13 @@
 <div id="shell" hidden>
   <nav id="nav" aria-label="Hauptmenü"></nav>
   <div id="page">
+    <div id="top" role="search">
+      <div id="finder"><input id="find" type="search" placeholder="VM, App, Node oder Adresse suchen" aria-label="Alles durchsuchen" autocomplete="off"><div id="hits" hidden></div></div>
+      <div id="icons"></div>
+    </div>
     <header id="head">
       <h1 id="title"></h1>
-      <input id="search" type="search" placeholder="Suchen" aria-label="Auf dieser Seite suchen" autocomplete="off">
+      <input id="search" type="search" placeholder="Liste filtern" aria-label="Diese Liste filtern" autocomplete="off">
       <div id="tools"></div>
     </header>
     <main id="main" tabindex="-1"></main>

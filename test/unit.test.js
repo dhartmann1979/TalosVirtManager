@@ -133,6 +133,12 @@ test('Bauplan: vorhandene Erweiterungen und Kernel-Optionen bleiben', () => {
   const s = schematic([ext('schematic', 'customization:\n  extraKernelArgs: [quiet]\n  systemExtensions:\n    officialExtensions: [siderolabs/intel-ucode]\n'), ext('intel-ucode')], ['iscsi-tools']);
   assert.match(s, /quiet/); assert.match(s, /intel-ucode[\s\S]*iscsi-tools/); assert.throws(() => schematic([ext('nvidia')], ['iscsi-tools']), /von Hand/); assert.match(schematic([], ['iscsi-tools']), /siderolabs\/iscsi-tools/);
 });
+test('Auslastung einer VM kommt vom laufenden Pod', () => {
+  const pod = (name, node, phase) => ({ metadata: { namespace: 'vms', name, uid: name, labels: { 'kubevirt.io': 'virt-launcher', 'vm.kubevirt.io/name': 'a' } }, spec: { nodeName: node, containers: [] }, status: { phase } }), none = { pvcs: [], deployments: [], statefulsets: [], daemonsets: [], nodes: [], classes: [], services: [], ingresses: [], events: [], ingressClasses: [], namespaces: [] };
+  const usage = (name, cpu, memory) => ({ metadata: { namespace: 'vms', name }, containers: [{ usage: { cpu, memory } }, { usage: { cpu: '100m', memory: '0' } }] }), vm = m.vm({ ...base, name: 'a' }).vm;
+  const s = build({ ...none, vms: [vm], vmis: [{ metadata: { namespace: 'vms', name: 'a' }, spec: {}, status: { nodeName: 'n2' } }], pods: [pod('alt', 'n1', 'Running'), pod('neu', 'n2', 'Running')], podMetrics: [usage('alt', '2', '1Gi'), usage('neu', '400m', '2Gi')] });
+  assert.deepEqual(s.vms[0].use, { cpu: 0.5, mem: 2 * 2 ** 30 }); assert.equal(build({ ...none, vms: [vm], pods: [] }).vms[0].use, undefined);
+});
 test('Version steht überall gleich', () => {
   const read = f => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), v = JSON.parse(read('package.json')).version;
   assert.ok(read('deploy/install.yaml').includes(`talosvirtmanager:${v}\n`), 'deploy/install.yaml'); assert.ok(read('docs/GEDAECHTNIS.md').includes(`Version ${v}`), 'docs/GEDAECHTNIS.md');

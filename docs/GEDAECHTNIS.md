@@ -2,6 +2,17 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Neues Design (30.12.2026, Version 0.7.0)
+
+Auftrag des Nutzers: optisch an einem Bild von Virtualizor orientieren und nachsehen, wie andere Oberflächen Dinge lösen. **Ersetzt die Gestaltung aus 0.2.0.**
+
+- **Nur die Richtung übernommen, nichts kopiert:** dunkles Navy, kompakte Tabellen, Ringe für die Auslastung in der Zeile, Kopfleiste, kräftiges Blau für Aktionen. Eigene Symbole, kein fremdes Logo.
+- **Farben:** Navy #1b2039 auf #12162b, Tabellenkopf #2a3158, Blau #2f67ea und #4a86ff, Grün #1fcf9b. Rot nur für Fehler und ab 90 % Auslastung. Voreinstellung ist dunkel, umschaltbar auf hell (`tvm-theme` im Browser, gesetzt in `web/js/theme.js` vor dem ersten Zeichnen).
+- **Schrift Poppins** (OFL) aus `@fontsource/poppins`, vom eigenen Server ausgeliefert. Es wird nichts von außen geladen.
+- **Recherche** (Virtualizor, Proxmox VE und Datacenter Manager, Harvester). Übernommen: Auslastung direkt in der Liste, Aktionen für mehrere VMs, Suche über alles, sortierbare Spalten, Arbeiten und Meldungen in der Kopfleiste. Schon vorhanden: Konsole, die sich nach einem Umzug wieder verbindet, Backup nach Zeitplan. Bewusst nicht: Kunden, Tarife, Abrechnung, denn es gibt nur einen Nutzer.
+- VMs erscheinen jetzt als Liste, Kacheln mit Bildschirm bleiben wählbar.
+- **Auslastung je VM** kommt vom metrics-server über den Pod, in dem die VM läuft. Der Arbeitsspeicher enthält dadurch auch den Zwischenspeicher des Gastsystems.
+
 ## Backup (30.12.2026, Version 0.6.0)
 
 Auftrag des Nutzers: Backup und Wiederherstellung auf NAS oder S3.
@@ -89,7 +100,7 @@ Ziel des Nutzers: besser als bei jedem anderen. Umgesetzt in `server/console.js`
 - Geprüft gegen eine echte QEMU-VM mit deutscher Tastatur. `´` und `€` macht die Linux-Textkonsole im Gast selbst zu `'` und `¤`.
 - `fetch` auf `blob:`-Adressen verbietet die CSP. Blobs deshalb direkt behalten.
 
-## Gestaltung (30.12.2026, Version 0.2.0)
+## Gestaltung (30.12.2026, Version 0.2.0, überholt seit 0.7.0)
 
 Auf Wunsch des Nutzers moderner und hübscher. Leitidee: Die Übersicht ist eine dunkle Bühne, auf der jeder Node als Einschub mit seinen VMs und Apps erscheint. Alles andere bleibt ruhig: weiße Karten auf Pearl, große Radien, Status als Plakette.
 - VMs als Kacheln mit Mini-Bildschirm, umschaltbar auf Liste (Wahl liegt im Browser unter `tvm-vms`).
@@ -110,7 +121,7 @@ Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit
 - Alles Wissen zum Projekt wird im GitHub-Repo festgehalten.
 
 ## Entscheidungen
-- **Node.js ohne Framework:** drei Laufzeit-Abhängigkeiten (noVNC, yaml, selfsigned). Kein Build-Schritt für die Oberfläche.
+- **Node.js ohne Framework:** wenige Laufzeit-Abhängigkeiten (noVNC, xterm, yaml, selfsigned, Schrift Poppins). Kein Build-Schritt für die Oberfläche.
 - **Offizielles `talosctl` im Image** statt eigenem gRPC-Client: Upgrades und Config-Patches haben so genau das Verhalten von Talos. Version in `Dockerfile` (`TALOS_VERSION`) mit neuen Talos-Versionen anheben.
 - **Zugang zur Talos-API** über `machine.features.kubernetesTalosAPIAccess` und eine Ressource `talos.dev/v1alpha1 ServiceAccount`. Talos legt daraus das Secret `talosvirtmanager-talos` an. Die App erstellt die Ressource selbst, sobald die Funktion frei ist. `os:admin` ist nötig, weil `LifecycleService/Upgrade` und Config-Änderungen nur diese Rolle erlauben.
 - **Räumen macht die App, nicht talosctl:** talosctl bräuchte dafür einen kubeconfig. Der eigene Pod wird nie verdrängt.
@@ -120,7 +131,6 @@ Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit
 - **Festplatten einer VM behalten:** nur bei ausgeschalteter VM, weil das Löschen dann mit `Orphan` läuft und sonst die laufende Instanz verwaist.
 - **cloud-init liegt in einem Secret**, nie im VM-Objekt, und gehört der VM (wird mitgelöscht).
 - **HTTPS auf NodePort 30443** mit selbst erstelltem Zertifikat, damit der Einzeiler ohne Ingress auskommt.
-- **Farben:** Blau #009cdd, Grün #00683a, Midnight #052b3b, Pearl #dfd7d7, Cream #f1f4cb. Rot und Orange nur für Fehler und Warnungen. Kein Logo.
 
 ## Erkenntnisse
 - Kubernetes antwortet kurz nach dem Anlegen neuer Erweiterungen mit 429 „storage is (re)initializing“. Lesende Aufrufe werden deshalb wiederholt.
@@ -132,3 +142,4 @@ Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit
 - VMs direkt ins Netzwerk hängen (Multus, Bridge), bisher nur Pod-Netz mit Freigaben
 - Zusätzliche Festplatten an VMs
 - Kubernetes-Upgrade über die Oberfläche
+- Ideen aus der Recherche: VMs klonen, eigene Vorlagen, Schlagworte zum Gruppieren, Verlauf der Auslastung

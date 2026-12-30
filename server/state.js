@@ -32,6 +32,7 @@ function podProblem(p) {
 }
 
 export function build(r) {
+  const launcher = Object.fromEntries((r.podMetrics || []).map(m => [`${m.metadata.namespace}/${m.metadata.name}`, (m.containers || []).reduce((a, c) => ({ cpu: a.cpu + qty(c.usage?.cpu), mem: a.mem + qty(c.usage?.memory) }), { cpu: 0, mem: 0 })]));
   const pods = r.pods, metrics = Object.fromEntries((r.metrics || []).map(m => [m.metadata.name, m.usage]));
   const vmis = Object.fromEntries((r.vmis || []).map(v => [`${v.metadata.namespace}/${v.metadata.name}`, v]));
   const dvs = Object.fromEntries((r.dvs || []).map(d => [`${d.metadata.namespace}/${d.metadata.name}`, d]));
@@ -89,6 +90,7 @@ export function build(r) {
 
   const vms = (r.vms || []).map(v => {
     const { namespace: ns, name } = v.metadata, i = vmis[`${ns}/${name}`], t = v.spec.template.spec, cpu = t.domain.cpu || {};
+    const home = i && pods.find(p => p.metadata.namespace === ns && p.metadata.labels?.['kubevirt.io'] === 'virt-launcher' && p.metadata.labels['vm.kubevirt.io/name'] === name && p.spec.nodeName === i.status?.nodeName && active(p));
     const migration = (r.migrations || []).find(m => m.metadata.namespace === ns && m.spec.vmiName === name && !['Succeeded', 'Failed'].includes(m.status?.phase));
     return {
       ns, name, status: v.status?.printableStatus || 'Unknown', paused: i ? yes(i, 'Paused') : false, migrating: Boolean(migration),
@@ -97,6 +99,7 @@ export function build(r) {
       agent: i ? yes(i, 'AgentConnected') : false,
       cores: (cpu.cores || 1) * (cpu.sockets || 1) * (cpu.threads || 1),
       memory: qty(t.domain.memory?.guest || t.domain.resources?.requests?.memory),
+      use: home && launcher[`${ns}/${home.metadata.name}`],
       migratable: i ? yes(i, 'LiveMigratable') : false, migrateReason: i && cond(i, 'LiveMigratable')?.message,
       restartRequired: yes(v, 'RestartRequired') || Boolean(i && i.status?.phase === 'Running' && hasClip(v.spec.template.metadata?.annotations) !== hasClip(i.metadata.annotations)),
       clipboard: hasClip(v.spec.template.metadata?.annotations), clipboardActive: Boolean(i) && hasClip(i.metadata.annotations), message: [cond(v, 'Failure'), cond(v, 'Ready')].find(c => c?.message)?.message,
@@ -182,8 +185,8 @@ async function load() {
     talosApi: url('talosaccess'),
   };
   const keys = Object.keys(paths);
-  const [version, metrics, ...rest] = await Promise.all([
-    get('/version'), list('/apis/metrics.k8s.io/v1beta1/nodes').catch(() => null), ...keys.map(k => list(paths[k])),
+  const [version, metrics, podMetrics, ...rest] = await Promise.all([
+    get('/version'), list('/apis/metrics.k8s.io/v1beta1/nodes').catch(() => null), list('/apis/metrics.k8s.io/v1beta1/pods?labelSelector=kubevirt.io%3Dvirt-launcher').catch(() => null), ...keys.map(k => list(paths[k])),
   ]);
-  return build({ version, metrics, ...Object.fromEntries(keys.map((k, i) => [k, rest[i]])) });
+  return build({ version, metrics, podMetrics, ...Object.fromEntries(keys.map((k, i) => [k, rest[i]])) });
 }

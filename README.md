@@ -42,6 +42,7 @@ kubectl -n talos-virt-manager get secret talosvirtmanager-admin -o jsonpath='{.d
 ## Was geht
 
 - **VMs:** anlegen (Ubuntu, Debian, AlmaLinux, Windows- oder andere ISO, eigenes Abbild), starten, stoppen, pausieren, Größe ändern, Snapshots, Umzug im laufenden Betrieb
+- **Alles im Blick:** Auslastung direkt in der Liste, Aktionen für mehrere VMs auf einmal, Suche über alles, dunkles und helles Design
 - **Konsole:** Bild und Text, mehrere VMs nebeneinander, Text eintippen passend zur Tastatur der VM, Rückblick auf die letzten Bilder, verbindet sich nach Neustart und Umzug von selbst
 - **Grafische Oberflächen:** Ubuntu und Debian auf Wunsch gleich mit Xfce oder GNOME, Zwischenablage in beide Richtungen (Text)
 - **Apps:** aus einem Image starten, skalieren, aktualisieren, neu starten, Protokolle

@@ -55,7 +55,7 @@ class Link {
     if (!this.term) {
       const [{ Terminal }, { FitAddon }, { SearchAddon }] = await lib.term();
       if (this.run !== run) return;
-      const t = this.term = new Terminal({ fontFamily: 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace', fontSize: Number(store('tvm-font')) || 15, cursorBlink: true, scrollback: 20000, allowProposedApi: true, theme: { background: '#021722', foreground: '#e8f1f5', cursor: '#009cdd', selectionBackground: '#12607f' } });
+      const t = this.term = new Terminal({ fontFamily: 'ui-monospace,SFMono-Regular,Menlo,Consolas,monospace', fontSize: Number(store('tvm-font')) || 15, cursorBlink: true, scrollback: 20000, allowProposedApi: true, theme: { background: '#0d1021', foreground: '#e9ecf8', cursor: '#4a86ff', selectionBackground: '#36427d' } });
       t.loadAddon(this.fit = new FitAddon()); t.loadAddon(this.find = new SearchAddon()); t.open(this.el);
       new ResizeObserver(() => { if (this.el.offsetWidth) this.fit.fit(); }).observe(this.el);
       t.attachCustomKeyEventHandler(e => {
@@ -267,7 +267,7 @@ class Session {
         vnc: () => this.use('vnc'), console: () => this.use('console'), cad: () => { combo(this.send, COMBOS[0][1]); this.focus(); }, paste: () => this.paste(), rewind: () => this.rewind(), take: () => { l.tries = 0; l.open(true); }, bye: () => close(this),
         real: () => { this.real = !this.real; this.el.classList.toggle('real', this.real); l.scale(); this.tools(); this.focus(); }, find: () => this.search(), next: () => l.find.findNext(q), prev: () => l.find.findPrevious(q), copy: () => l.copy(), log: () => save(new Blob([l.log()], { type: 'text/plain' }), `${this.name}-${stamp()}.txt`),
         fit: () => { l.fit.fit(); l.write?.(new TextEncoder().encode(`stty rows ${l.term.rows} cols ${l.term.cols}\r`)); this.focus(); }, bigger: () => font(1), smaller: () => font(-1), clear: () => l.term.clear(), stoptype: () => this.typing?.abort(), kbd: () => this.el.querySelector('.soft-input').focus(),
-        shotsave: async () => save(await this.picture(), `${this.name}-${stamp()}.png`), shotcopy: async () => { await navigator.clipboard.write([new ClipboardItem({ 'image/png': this.picture() })]); toast('Bild kopiert'); },
+        shotsave: async () => save(await this.picture(), `${this.name}-${stamp()}.png`), shotcopy: async () => { const pic = this.picture(); pic.catch(() => {}); await navigator.clipboard.write([new ClipboardItem({ 'image/png': pic })]); toast('Bild kopiert'); },
         full: async () => { if (document.fullscreenElement) return document.exitFullscreen(); await this.el.requestFullscreen(); await navigator.keyboard?.lock?.().catch(() => {}); this.focus(); },
         window: () => { if (!open(`${location.pathname}?konsole=${this.id}/${this.mode}`, `tvm-${this.id}`, 'popup,width=1180,height=820')) throw new Error('Der Browser hat das Fenster blockiert.'); close(this); },
       })[d.c]?.();
