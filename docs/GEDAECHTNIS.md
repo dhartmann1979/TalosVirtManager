@@ -2,6 +2,34 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Abhängigkeiten und Härtung (30.12.2026, Version 0.5.0)
+
+Auftrag des Nutzers: Abhängigkeiten mitinstallieren, alles hübsch, professionell, sicher, fehlerfrei und schnell.
+
+**Installer**
+- Installiert mit festen Versionen und SHA-256-Prüfsummen: KubeVirt, CDI, Longhorn, Snapshot-Controller, metrics-server und Zertifikats-Freigabe. Erst wird alles geladen und geprüft, dann angewendet. Beim Anheben einer Version die Prüfsumme in `install.sh` mit ändern.
+- **Immer `kubectl apply --server-side`.** Die KubeVirt-Definition ist für das gewöhnliche `apply` zu groß (Grenze 262144 Bytes). Bis 0.4.0 scheiterte der Einzeiler daran. Attrappen zeigen so etwas nicht, deshalb Änderungen gegen einen echten kube-apiserver prüfen.
+- Longhorn nur, wenn es noch keine Speicherklasse gibt. Datenordner ist `/var/mnt/longhorn`. Kopien je Volume: Zahl der Nodes ohne NoSchedule, höchstens drei.
+- `longhorn-vm` ist die Speicherklasse für VM-Festplatten: `migratable`, Block, von mehreren Nodes nutzbar. Damit klappt der Umzug im laufenden Betrieb.
+- Neustarts von Nodes nur mit ausdrücklicher Zustimmung (`--restart-nodes` oder Rückfrage), `--yes` allein reicht nicht.
+
+**Node-Vorbereitung** (`server/prepare.js`)
+- Ergänzt iscsi-tools und util-linux-tools über den Bauplan (Schematic) des Nodes, vorhandene Erweiterungen bleiben. Ist der Bauplan unbekannt, bricht sie ab.
+- Der Auftrag steht in der ConfigMap `talosvirtmanager-rollout` und übersteht Neustarts der App. Je Node wird nur ein Versuch gemacht, sonst drohte eine Neustartschleife.
+- **Talos 1.15** hat die Kubelet-Einstellungen in ein eigenes Dokument `KubeletConfig` verlegt, ohne `extraMounts`. `machine.kubelet` zusätzlich zu setzen lehnt Talos ab. Der Ordner für Longhorn ist deshalb ein `UserVolumeConfig` vom Typ `directory` (ab Talos 1.12), davor ein `extraMounts`.
+- `rotate-server-certificates` erst setzen, wenn die Zertifikats-Freigabe läuft, sonst gehen Protokolle und Messwerte nicht mehr.
+
+**Auslieferung**
+- `deploy/install.yaml` nennt die feste Version, nicht `latest`: Sonst lädt ein Pod beim Neustart ein neues Image, dem neue Rechte fehlen. Zu jeder Änderung an der App gehört eine neue Version in `package.json`, `deploy/install.yaml` und hier, ein Test prüft das.
+- Die CI baut das Image und legt danach eine GitHub-Veröffentlichung an. Der Installer nimmt das Manifest von dort, also nie einen halbfertigen Stand. Actions sind auf Commits festgelegt, Dependabot meldet Neues.
+
+**Sicherheit**
+- `patch` auf Secrets gibt den Inhalt zurück und ist damit ein Leserecht. Clusterweit hat die App jetzt nur noch `create`. Dafür entsteht zuerst die VM, dann ihr Secret.
+- Abmelden macht das Cookie sofort ungültig. Eigenes Zertifikat über das Secret `talosvirtmanager-tls`, Wechsel ohne Neustart.
+- Das Image enthält kein npm mehr.
+
+**Geprüft:** Installer mit allen echten Manifesten gegen einen kube-apiserver 1.36, zweimal hintereinander. Ordner-Volume am echten Talos 1.15. Oberfläche mit axe (WCAG 2.1 AA) und über 1.500 zufälligen Klicks. 400 VMs und 3000 Pods: 27 ms und 36 KB je Abfrage. **Noch nicht geprüft:** ein kompletter Cluster mit laufendem KubeVirt und Longhorn, das Einspielen der Erweiterungen (factory.talos.dev war in der Testumgebung gesperrt).
+
 ## Laufwerke (30.12.2026, Version 0.4.0)
 
 Wunsch des Nutzers: Speicher verwalten, wenn Hardware nachgesteckt wird. Umgesetzt in `server/disks.js`, Ansicht unter „Speicher“.
@@ -70,7 +98,6 @@ Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit
 - **Festplatten einer VM behalten:** nur bei ausgeschalteter VM, weil das Löschen dann mit `Orphan` läuft und sonst die laufende Instanz verwaist.
 - **cloud-init liegt in einem Secret**, nie im VM-Objekt, und gehört der VM (wird mitgelöscht).
 - **HTTPS auf NodePort 30443** mit selbst erstelltem Zertifikat, damit der Einzeiler ohne Ingress auskommt.
-- **Keine Speicherklasse im Installer**, weil die Wahl von der Hardware abhängt. Die Seite „Einrichtung“ weist darauf hin.
 - **Farben:** Blau #009cdd, Grün #00683a, Midnight #052b3b, Pearl #dfd7d7, Cream #f1f4cb. Rot und Orange nur für Fehler und Warnungen. Kein Logo.
 
 ## Erkenntnisse
@@ -80,8 +107,6 @@ Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit
 
 ## Offene Punkte
 - Test auf echtem Talos-Cluster
-- Eigenes Zertifikat hinterlegen
 - VMs direkt ins Netzwerk hängen (Multus, Bridge), bisher nur Pod-Netz mit Freigaben
-- Longhorn auf Wunsch gleich mitinstallieren (braucht Systemerweiterungen iscsi-tools und util-linux-tools auf den Nodes)
 - Zusätzliche Festplatten an VMs, Backup auf externen Speicher
 - Kubernetes-Upgrade über die Oberfläche

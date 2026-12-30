@@ -41,11 +41,13 @@ export function redact(v, key = '', hide = false) {
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, redact(x, k, hide)]));
   return hide && v !== null && typeof v !== 'boolean' ? '(verborgen)' : v;
 }
+/** Unverändert, enthält Geheimnisse: nur für interne Prüfungen, nie ausliefern. */
+export async function machineConfig(ip) {
+  const spec = parse((await run(['get', 'machineconfig', 'v1alpha1', '-o', 'yaml', ...base(ip)])).out)?.spec;
+  return (typeof spec === 'string' ? parseAllDocuments(spec).map(d => d.toJS()) : [spec]).filter(Boolean);
+}
 export async function config(ip) {
-  const { out } = await run(['get', 'machineconfig', 'v1alpha1', '-o', 'yaml', ...base(ip)]);
-  const spec = parse(out)?.spec;
-  const docs = typeof spec === 'string' ? parseAllDocuments(spec).map(d => d.toJS()) : [spec];
-  return docs.filter(Boolean).map(d => stringify(redact(d))).join('---\n');
+  return (await machineConfig(ip)).map(d => stringify(redact(d))).join('---\n');
 }
 
 /** Änderung prüfen (dryRun) oder übernehmen. */

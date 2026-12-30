@@ -286,10 +286,10 @@ addEventListener('focus', () => { if (front && !desk.hidden && front.mode === 'v
 
 // Arbeitsfläche mit Reitern. Minimiert laufen die Konsolen weiter.
 const desk = $('desk');
-put(desk, h`<div class="dtabs"><div class="tabs" role="tablist"></div><button class="btn" data-d="split" hidden>${icon('split')}Nebeneinander</button><button class="btn" data-d="min">${icon('min')}Zurück zur Übersicht</button></div><div class="dmain"></div>`);
+put(desk, h`<div class="dtabs"><div class="tabs" role="group" aria-label="Geöffnete Konsolen"></div><button class="btn" data-d="split" hidden>${icon('split')}Nebeneinander</button><button class="btn" data-d="min">${icon('min')}Zurück zur Übersicht</button></div><div class="dmain"></div>`);
 const dock = $('dock');
 function tabs() {
-  const out = String(h`${sessions.map(s => h`<div class="tab ${s === front ? 'on' : ''}"><button role="tab" aria-selected="${s === front}" data-tab="${s.id}">${status([{ live: 'ok', busy: 'warn', off: 'off' }[s.link?.state] || 'busy', s.name])}</button><button class="tx" data-bye="${s.id}" aria-label="Konsole von ${s.name} schließen">${icon('x')}</button></div>`)}`), el = desk.querySelector('.tabs');
+  const out = String(h`${sessions.map(s => h`<div class="tab ${s === front ? 'on' : ''}"><button aria-pressed="${s === front}" data-tab="${s.id}">${status([{ live: 'ok', busy: 'warn', off: 'off' }[s.link?.state] || 'busy', s.name])}</button><button class="tx" data-bye="${s.id}" aria-label="Konsole von ${s.name} schließen">${icon('x')}</button></div>`)}`), el = desk.querySelector('.tabs');
   if (el.dataset.k !== out) { el.dataset.k = out; el.innerHTML = out; }
 }
 function layout() {

@@ -1,5 +1,5 @@
 # TalosVirtManager: vollständiges Manifest.
-# kubectl apply -f https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main/deploy/install.yaml
+# kubectl apply -f https://github.com/dhartmann1979/TalosVirtManager/releases/latest/download/install.yaml
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -22,13 +22,15 @@ rules:
   - { apiGroups: [""], resources: [pods/eviction], verbs: [create] }
   - { apiGroups: [""], resources: [events], verbs: [list] }
   - { apiGroups: [""], resources: [persistentvolumeclaims, services], verbs: [get, list, create, patch, delete] }
-  # Secrets nur schreiben (cloud-init), nicht lesen.
-  - { apiGroups: [""], resources: [secrets], verbs: [create, patch, delete] }
+  # Secrets nur anlegen (cloud-init). „patch“ würde den Inhalt zurückgeben und wäre damit ein Leserecht.
+  - { apiGroups: [""], resources: [secrets], verbs: [create] }
   # Hook für die Zwischenablage, nur schreibend.
-  - { apiGroups: [""], resources: [configmaps], verbs: [create, patch] }
+  - { apiGroups: [""], resources: [configmaps], verbs: [create] }
+  - { apiGroups: [""], resources: [configmaps], resourceNames: [talosvirtmanager-clipboard, local-path-config], verbs: [patch] }
   - { apiGroups: [kubevirt.io], resources: [kubevirts], verbs: [list] }
   # Datenträger: Longhorn und local-path erweitern.
   - { apiGroups: [longhorn.io], resources: [nodes], verbs: [get, list, patch] }
+  - { apiGroups: [longhorn.io], resources: [volumes], verbs: [list] }
   - { apiGroups: [""], resources: [configmaps], resourceNames: [local-path-config], verbs: [get] }
   - { apiGroups: [""], resources: [persistentvolumes], verbs: [list] }
   - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [get, list, create, patch, delete] }
@@ -56,7 +58,9 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata: { name: talosvirtmanager, namespace: talos-virt-manager }
 rules:
-  - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-admin], verbs: [get] }
+  - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-admin], verbs: [get, patch] }
+  - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-tls], verbs: [get] }
+  - { apiGroups: [""], resources: [configmaps], resourceNames: [talosvirtmanager-rollout], verbs: [get, patch, delete] }
   - { apiGroups: [talos.dev], resources: [serviceaccounts], verbs: [create] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -84,11 +88,12 @@ spec:
     metadata: { labels: { app: talosvirtmanager } }
     spec:
       serviceAccountName: talosvirtmanager
+      priorityClassName: system-cluster-critical
       securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: talosvirtmanager
-          image: ghcr.io/dhartmann1979/talosvirtmanager:latest
-          imagePullPolicy: Always
+          image: ghcr.io/dhartmann1979/talosvirtmanager:0.5.0
+          imagePullPolicy: IfNotPresent
           env:
             - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
             - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }

@@ -5,32 +5,30 @@
 # shellcheck disable=SC1111  # deutsche Anführungszeichen sind gewollt
 set -euo pipefail
 
-REPO="https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/${TVM_REF:-main}"
+GH="https://github.com" RAW="https://raw.githubusercontent.com" SELF="dhartmann1979/TalosVirtManager"
 NS=talos-virt-manager
-YES=0 KUBEVIRT=1 TALOS=1 UNINSTALL=0
+YES=0 KUBEVIRT=1 STORAGE=1 METRICS=1 TALOS=1 RESTART=ask UNINSTALL=0
+
+# Geprüfte Versionen. Jede Datei wird vor dem Anwenden mit ihrer Prüfsumme verglichen.
+KV="$GH/kubevirt/kubevirt/releases/download/v1.10.0"
+CDI="$GH/kubevirt/containerized-data-importer/releases/download/v1.67.0"
+SNAP="$RAW/kubernetes-csi/external-snapshotter/v8.7.1"
+LONGHORN="$RAW/longhorn/longhorn/v1.13.1/deploy/longhorn.yaml"
+APPROVER="$RAW/alex1989hu/kubelet-serving-cert-approver/v0.12.1/deploy/standalone-install.yaml"
+MS="$GH/kubernetes-sigs/metrics-server/releases/download/v0.9.2/components.yaml"
 
 usage() {
   cat <<'T'
 Optionen:
-  --yes            ohne Rückfrage installieren
-  --no-kubevirt    KubeVirt und CDI nicht installieren
-  --no-talos-api   Talos-API nicht freischalten (kein Neustart, Upgrade, Config über die Oberfläche)
-  --uninstall      TalosVirtManager entfernen. VMs, Apps, KubeVirt und CDI bleiben.
+  --yes             ohne Rückfrage installieren (Nodes werden dabei nicht neu gestartet)
+  --restart-nodes   Nodes nacheinander neu starten, wenn Longhorn Systemerweiterungen braucht
+  --no-kubevirt     KubeVirt und CDI nicht installieren
+  --no-storage      Longhorn und Snapshots nicht installieren
+  --no-metrics      Messwerte (metrics-server) nicht installieren
+  --no-talos-api    Talos-API nicht freischalten (keine Node- und Laufwerksverwaltung)
+  --uninstall       TalosVirtManager entfernen. VMs, Apps, KubeVirt, CDI und Longhorn bleiben.
 T
 }
-# Alles in einer Funktion: Bricht der Download ab, wird nichts halb ausgeführt.
-main() {
-for a in "$@"; do
-  case "$a" in
-    --yes|-y) YES=1 ;;
-    --no-kubevirt) KUBEVIRT=0 ;;
-    --no-talos-api) TALOS=0 ;;
-    --uninstall) UNINSTALL=1 ;;
-    -h|--help) usage; exit 0 ;;
-    *) echo "Unbekannte Option: $a" >&2; usage >&2; exit 2 ;;
-  esac
-done
-
 say()  { printf '\n\033[1m%s\033[0m\n' "$*"; }
 note() { printf '  %s\n' "$*"; }
 die()  { printf '\nFehler: %s\n' "$*" >&2; exit 1; }
@@ -41,58 +39,136 @@ confirm() {
   { printf '\n%s [j/N] ' "$1" >/dev/tty && read -r answer </dev/tty; } 2>/dev/null || die "Kein Terminal für die Rückfrage. Starte mit --yes."
   case "$answer" in j|J|ja|Ja|y|Y) return 0 ;; *) return 1 ;; esac
 }
+sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | awk '{print $1}'; }
+# fetch NAME URL PRÜFSUMME: lädt nach $TMP/NAME und bricht bei Abweichung ab.
+fetch() {
+  curl -fsSL --retry 3 --proto '=https' -o "$TMP/$1" "$2" || die "Download fehlgeschlagen: $2"
+  [ "$(sha "$TMP/$1")" = "$3" ] || die "Prüfsumme stimmt nicht: $2. Es wurde nichts davon angewendet."
+}
+# Serverseitig: Die Definitionen von KubeVirt sind für das gewöhnliche „apply“ zu groß.
+apply() { kubectl apply --server-side --force-conflicts -f "$TMP/$1"; }
+has() { kubectl get "$@" >/dev/null 2>&1; }
 
-command -v kubectl >/dev/null || die "kubectl fehlt. Installation: https://kubernetes.io/docs/tasks/tools/"
-kubectl version >/dev/null 2>&1 || die "Kein Zugriff auf den Cluster. Prüfe KUBECONFIG, zum Beispiel mit: talosctl kubeconfig"
-CONTEXT=$(kubectl config current-context 2>/dev/null || echo unbekannt)
+main() {
+  for a in "$@"; do
+    case "$a" in
+      --yes|-y) YES=1 ;;
+      --restart-nodes) RESTART=1 ;;
+      --no-kubevirt) KUBEVIRT=0 ;;
+      --no-storage) STORAGE=0 ;;
+      --no-metrics) METRICS=0 ;;
+      --no-talos-api) TALOS=0 ;;
+      --uninstall) UNINSTALL=1 ;;
+      -h|--help) usage; exit 0 ;;
+      *) echo "Unbekannte Option: $a" >&2; usage >&2; exit 2 ;;
+    esac
+  done
 
-if [ "$UNINSTALL" = 1 ]; then
-  confirm "TalosVirtManager aus Cluster „$CONTEXT“ entfernen? VMs und Apps bleiben erhalten." || exit 0
-  kubectl delete namespace "$NS" --ignore-not-found
-  kubectl delete clusterrole,clusterrolebinding talosvirtmanager --ignore-not-found
-  note "Entfernt. Falls freigeschaltet, bleibt machine.features.kubernetesTalosAPIAccess in der Talos-Konfiguration stehen."
-  exit 0
-fi
+  command -v kubectl >/dev/null || die "kubectl fehlt. Installation: https://kubernetes.io/docs/tasks/tools/"
+  command -v curl >/dev/null || die "curl fehlt."
+  kubectl version >/dev/null 2>&1 || die "Kein Zugriff auf den Cluster. Prüfe KUBECONFIG, zum Beispiel mit: talosctl kubeconfig"
+  kubectl auth can-i '*' '*' --all-namespaces >/dev/null 2>&1 || die "Dein Zugang zum Cluster hat keine Administratorrechte."
+  CONTEXT=$(kubectl config current-context 2>/dev/null || echo unbekannt)
+  TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 
-has_kubevirt=0; kubectl get crd virtualmachines.kubevirt.io >/dev/null 2>&1 && has_kubevirt=1
-has_cdi=0; kubectl get crd datavolumes.cdi.kubevirt.io >/dev/null 2>&1 && has_cdi=1
-
-# Bestehendes KubeVirt: fehlt die Funktion für die Zwischenablage?
-GATES="" KV="" ADD_GATE=0
-if [ "$has_kubevirt" = 1 ] && [ "$KUBEVIRT" = 1 ]; then
-  KV=$(kubectl get kubevirts.kubevirt.io -A -o jsonpath='{.items[0].metadata.namespace} {.items[0].metadata.name}' 2>/dev/null || true)
-  GATES=$(kubectl get kubevirts.kubevirt.io -A -o jsonpath='{range .items[0].spec.configuration.developerConfiguration.featureGates[*]}{@}{"\n"}{end}' 2>/dev/null || true)
-  if [ -n "${KV// /}" ] && ! grep -qx Sidecar <<<"$GATES"; then ADD_GATE=1; fi
-fi
-
-# Welche Steuerungs-Nodes brauchen noch die Freigabe der Talos-API?
-CPS=""
-if [ "$TALOS" = 1 ] && ! kubectl -n "$NS" get secret talosvirtmanager-talos >/dev/null 2>&1; then
-  CPS=$(kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}' | awk '{print $1}')
-  if ! command -v talosctl >/dev/null; then TALOS_SKIP="talosctl fehlt auf diesem Rechner"; CPS=""
-  else
-    for ip in $CPS; do
-      if ! talosctl -n "$ip" version >/dev/null 2>&1; then TALOS_SKIP="talosctl erreicht $ip nicht (TALOSCONFIG prüfen)"; CPS=""; break; fi
-    done
+  if [ "$UNINSTALL" = 1 ]; then
+    confirm "TalosVirtManager aus Cluster „$CONTEXT“ entfernen? VMs und Apps bleiben erhalten." || exit 0
+    kubectl delete namespace "$NS" --ignore-not-found
+    kubectl delete clusterrole,clusterrolebinding talosvirtmanager --ignore-not-found
+    note "Entfernt. Falls freigeschaltet, bleibt der Talos-API-Zugriff in der Talos-Konfiguration stehen."
+    exit 0
   fi
-fi
 
-say "Installation in Cluster „$CONTEXT“"
-note "TalosVirtManager in den Namespace $NS, erreichbar über Port 30443 auf jedem Node"
-if [ "$KUBEVIRT" = 1 ]; then
-  if [ "$has_kubevirt" = 1 ]; then note "KubeVirt ist schon da und bleibt in seiner Version"; [ "$ADD_GATE" = 0 ] || note "KubeVirt-Funktion „Sidecar“ einschalten, für die Zwischenablage in der Konsole"; else note "KubeVirt (neueste Version) für virtuelle Maschinen"; fi
-  if [ "$has_cdi" = 1 ]; then note "CDI ist schon da und bleibt unverändert"; else note "CDI (neueste Version) zum Laden von Betriebssystem-Abbildern"; fi
-fi
-if [ -n "$CPS" ]; then note "Talos-API für diesen Namespace freischalten (Rolle os:admin) auf: $(echo "$CPS" | tr '\n' ' ')"; fi
-if [ -n "${TALOS_SKIP:-}" ]; then note "Talos-API wird übersprungen: $TALOS_SKIP"; fi
-confirm "Fortfahren?" || { echo "Abgebrochen, nichts geändert."; exit 0; }
+  # Bestandsaufnahme
+  local has_kubevirt=0 has_cdi=0 has_storage=0 has_snap=0 has_metrics=0 ip
+  has crd virtualmachines.kubevirt.io && has_kubevirt=1
+  has crd datavolumes.cdi.kubevirt.io && has_cdi=1
+  [ -n "$(kubectl get storageclass -o name 2>/dev/null)" ] && has_storage=1
+  has crd volumesnapshots.snapshot.storage.k8s.io && has_snap=1
+  has apiservice v1beta1.metrics.k8s.io && has_metrics=1
 
-if [ "$KUBEVIRT" = 1 ] && [ "$has_kubevirt" = 0 ]; then
-  say "KubeVirt"
-  kubectl apply -f https://github.com/kubevirt/kubevirt/releases/latest/download/kubevirt-operator.yaml
-  kubectl wait --for=condition=Established crd/kubevirts.kubevirt.io --timeout=120s
-  kubectl -n kubevirt rollout status deployment/virt-operator --timeout=300s
-  kubectl apply -f - <<'Y'
+  # Bestehendes KubeVirt: fehlt die Funktion für die Zwischenablage?
+  GATES="" KVCR="" ADD_GATE=0
+  if [ "$has_kubevirt" = 1 ] && [ "$KUBEVIRT" = 1 ]; then
+    KVCR=$(kubectl get kubevirts.kubevirt.io -A -o jsonpath='{.items[0].metadata.namespace} {.items[0].metadata.name}' 2>/dev/null || true)
+    GATES=$(kubectl get kubevirts.kubevirt.io -A -o jsonpath='{range .items[0].spec.configuration.developerConfiguration.featureGates[*]}{@}{"\n"}{end}' 2>/dev/null || true)
+    if [ -n "${KVCR// /}" ] && ! grep -qx Sidecar <<<"$GATES"; then ADD_GATE=1; fi
+  fi
+
+  # Welche Steuerungs-Nodes brauchen noch die Freigabe der Talos-API?
+  CPS="" TALOS_SKIP="" TALOS_OK=0
+  if [ "$TALOS" = 1 ]; then
+    if has -n "$NS" secret talosvirtmanager-talos; then TALOS_OK=1
+    elif ! command -v talosctl >/dev/null; then TALOS_SKIP="talosctl fehlt auf diesem Rechner"
+    else
+      CPS=$(kubectl get nodes -l node-role.kubernetes.io/control-plane -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}' | awk '{print $1}')
+      for ip in $CPS; do
+        if ! talosctl -n "$ip" version >/dev/null 2>&1; then TALOS_SKIP="talosctl erreicht $ip nicht (TALOSCONFIG prüfen)"; CPS=""; break; fi
+      done
+      [ -z "$CPS" ] || TALOS_OK=1
+    fi
+  fi
+  # Longhorn und Messwerte brauchen Änderungen an den Nodes, die nur mit Talos-API gehen.
+  DO_STORAGE=0 DO_METRICS=0
+  if [ "$STORAGE" = 1 ] && [ "$has_storage" = 0 ] && [ "$TALOS_OK" = 1 ]; then DO_STORAGE=1; fi
+  if [ "$METRICS" = 1 ] && [ "$has_metrics" = 0 ] && [ "$TALOS_OK" = 1 ]; then DO_METRICS=1; fi
+
+  say "Installation in Cluster „$CONTEXT“"
+  note "TalosVirtManager in den Namespace $NS, erreichbar über Port 30443 auf jedem Node"
+  if [ "$KUBEVIRT" = 1 ]; then
+    if [ "$has_kubevirt" = 1 ]; then note "KubeVirt ist schon da und bleibt in seiner Version"; [ "$ADD_GATE" = 0 ] || note "KubeVirt-Funktion „Sidecar“ einschalten, für die Zwischenablage in der Konsole"; else note "KubeVirt 1.10.0 für virtuelle Maschinen"; fi
+    if [ "$has_cdi" = 1 ]; then note "CDI ist schon da und bleibt unverändert"; else note "CDI 1.67.0 zum Laden von Betriebssystem-Abbildern"; fi
+  fi
+  if [ "$has_storage" = 1 ]; then note "Speicher ist schon eingerichtet und bleibt unverändert"
+  elif [ "$DO_STORAGE" = 1 ]; then note "Longhorn 1.13.1 als Speicher für VMs und Apps, dazu Snapshots"
+  elif [ "$STORAGE" = 1 ]; then note "Speicher wird übersprungen: Longhorn braucht Zugriff auf die Talos-API"; fi
+  [ "$DO_METRICS" = 0 ] || note "metrics-server 0.9.2 mit geprüften Zertifikaten für die Auslastung der Nodes"
+  if [ -n "$CPS" ]; then note "Talos-API für diesen Namespace freischalten (Rolle os:admin) auf: $(echo "$CPS" | tr '\n' ' ')"; fi
+  if [ -n "$TALOS_SKIP" ]; then note "Talos-API wird übersprungen: $TALOS_SKIP"; fi
+  confirm "Fortfahren?" || { echo "Abgebrochen, nichts geändert."; exit 0; }
+  if [ "$DO_STORAGE" = 1 ] && [ "$RESTART" = ask ]; then
+    RESTART=0
+    if [ "$YES" = 0 ]; then
+      note ""
+      note "Longhorn braucht auf jedem Node die Systemerweiterungen iscsi-tools und util-linux-tools."
+      note "Fehlen sie, spielt die App sie nacheinander ein. Jeder Node startet dabei einmal neu."
+      if confirm "Darf sie das direkt nach der Installation tun? Bei Nein geht es später unter „Einrichtung“."; then RESTART=1; fi
+    fi
+  fi
+
+  # Erst alles laden und prüfen, dann anwenden.
+  say "Dateien laden und prüfen"
+  if [ "$KUBEVIRT" = 1 ] && [ "$has_kubevirt" = 0 ]; then fetch kubevirt.yaml "$KV/kubevirt-operator.yaml" ad36ebf8aab206c538e1746e9ac295cb7ac473489dc27b99a6225a17915e9bf2; fi
+  if [ "$KUBEVIRT" = 1 ] && [ "$has_cdi" = 0 ]; then
+    fetch cdi.yaml "$CDI/cdi-operator.yaml" 9f21aa1a6fca9fa4f4aa57f41e5c762f039bd65645206fbc20f691ff23ae8703
+    fetch cdi-cr.yaml "$CDI/cdi-cr.yaml" a497f90de608c1df26f9ee4095289373f17132d74a2042ca03e00c17c964f8a7
+  fi
+  if [ "$DO_STORAGE" = 1 ]; then
+    fetch longhorn.yaml "$LONGHORN" 6838d79cf6ceee1a075e821cd55f078bb55b22122519494760bb4e3b200e594d
+    if [ "$has_snap" = 0 ]; then
+      local crd="$SNAP/client/config/crd/snapshot.storage.k8s.io" ctl="$SNAP/deploy/kubernetes/snapshot-controller"
+      fetch snap1.yaml "${crd}_volumesnapshotclasses.yaml" 75e6565aac2c0f2949ed13ea884bbaa388cb7be576b558b709cf1168e011828d
+      fetch snap2.yaml "${crd}_volumesnapshotcontents.yaml" 895a3c1e73b60f06a0deb566dd123d01bdf1b2efc5d5ff5231ff8bbcf42dafc7
+      fetch snap3.yaml "${crd}_volumesnapshots.yaml" b032116e987fb1d7d93cec7d942833adeb9d95c9bdc7e00c10b280c2fe4a6c33
+      fetch snap4.yaml "$ctl/rbac-snapshot-controller.yaml" 99c4ac480b6c9563be0d85599e29cc7b68b25a82d250b0e789726727551e8d38
+      fetch snap5.yaml "$ctl/setup-snapshot-controller.yaml" 54b9342a7433c377b83a671babf416660078a716ec2e63f658a77aa629de5581
+    fi
+  fi
+  if [ "$DO_METRICS" = 1 ]; then
+    fetch approver.yaml "$APPROVER" 25e1a4310f03c022882d23debe31ec7bdd99c46d797f51b9d2912e6ef23c8327
+    fetch metrics.yaml "$MS" 2c8b89d78dadd8e0b73c8d00a684d5e5e067f622616ef0f6af9b0278638cf504
+  fi
+  # Das Manifest der letzten fertigen Version. Vor der ersten Veröffentlichung gilt der Stand im Repo.
+  if [ -n "${TVM_REF:-}" ]; then curl -fsSL -o "$TMP/app.yaml" "$RAW/$SELF/$TVM_REF/deploy/install.yaml" || die "Stand „$TVM_REF“ nicht gefunden."
+  else curl -fsSL -o "$TMP/app.yaml" "$GH/$SELF/releases/latest/download/install.yaml" 2>/dev/null || curl -fsSL -o "$TMP/app.yaml" "$RAW/$SELF/main/deploy/install.yaml" || die "GitHub ist nicht erreichbar."; fi
+  note "In Ordnung."
+
+  if [ -f "$TMP/kubevirt.yaml" ]; then
+    say "KubeVirt"
+    apply kubevirt.yaml
+    kubectl wait --for=condition=Established crd/kubevirts.kubevirt.io --timeout=120s
+    kubectl -n kubevirt rollout status deployment/virt-operator --timeout=300s
+    kubectl apply -f - <<'Y'
 apiVersion: kubevirt.io/v1
 kind: KubeVirt
 metadata: { name: kubevirt, namespace: kubevirt }
@@ -103,46 +179,102 @@ spec:
   workloadUpdateStrategy:
     workloadUpdateMethods: [LiveMigrate]
 Y
-fi
-if [ "$ADD_GATE" = 1 ]; then
-  say "Zwischenablage freischalten"
-  LIST=$(printf '%s\nSidecar\n' "$GATES" | awk 'NF { printf "%s\"%s\"", s, $0; s="," }')
-  kubectl -n "${KV% *}" patch kubevirts.kubevirt.io "${KV#* }" --type merge -p "{\"spec\":{\"configuration\":{\"developerConfiguration\":{\"featureGates\":[$LIST]}}}}"
-fi
-if [ "$KUBEVIRT" = 1 ] && [ "$has_cdi" = 0 ]; then
-  say "CDI"
-  kubectl apply -f https://github.com/kubevirt/containerized-data-importer/releases/latest/download/cdi-operator.yaml
-  kubectl wait --for=condition=Established crd/cdis.cdi.kubevirt.io --timeout=120s
-  kubectl -n cdi rollout status deployment/cdi-operator --timeout=300s
-  kubectl apply -f https://github.com/kubevirt/containerized-data-importer/releases/latest/download/cdi-cr.yaml
-fi
+  fi
+  if [ "$ADD_GATE" = 1 ]; then
+    say "Zwischenablage freischalten"
+    LIST=$(printf '%s\nSidecar\n' "$GATES" | awk 'NF { printf "%s\"%s\"", s, $0; s="," }')
+    kubectl -n "${KVCR% *}" patch kubevirts.kubevirt.io "${KVCR#* }" --type merge -p "{\"spec\":{\"configuration\":{\"developerConfiguration\":{\"featureGates\":[$LIST]}}}}"
+  fi
+  if [ -f "$TMP/cdi.yaml" ]; then
+    say "CDI"
+    apply cdi.yaml
+    kubectl wait --for=condition=Established crd/cdis.cdi.kubevirt.io --timeout=120s
+    kubectl -n cdi rollout status deployment/cdi-operator --timeout=300s
+    apply cdi-cr.yaml
+  fi
 
-say "TalosVirtManager"
-kubectl apply -f "$REPO/deploy/install.yaml"
+  if [ "$DO_STORAGE" = 1 ]; then
+    if [ -f "$TMP/snap1.yaml" ]; then
+      say "Snapshots"
+      for i in 1 2 3 4 5; do apply "snap$i.yaml"; done
+      kubectl wait --for=condition=Established crd/volumesnapshotclasses.snapshot.storage.k8s.io --timeout=120s
+    fi
+    say "Longhorn"
+    # So viele Kopien, wie es Nodes für Arbeit gibt, höchstens drei. Sonst blieben Volumes dauerhaft unvollständig.
+    COPIES=$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.taints[*].effect}{"\n"}{end}' | awk 'NF && !/NoSchedule|NoExecute/ { n++ } END { if (n < 1) n = 1; if (n > 3) n = 3; print n }')
+    sed -e "s/numberOfReplicas: \"3\"/numberOfReplicas: \"$COPIES\"/" \
+        -e 's|^    priority-class: "longhorn-critical"$|&\n    default-data-path: /var/mnt/longhorn|' "$TMP/longhorn.yaml" > "$TMP/longhorn-angepasst.yaml"
+    [ "$(grep -c 'default-data-path: /var/mnt/longhorn' "$TMP/longhorn-angepasst.yaml")" = 1 ] || die "Longhorn ließ sich nicht anpassen."
+    kubectl create namespace longhorn-system --dry-run=client -o yaml | kubectl apply -f -
+    kubectl label namespace longhorn-system --overwrite pod-security.kubernetes.io/enforce=privileged
+    apply longhorn-angepasst.yaml
+    kubectl apply -f - <<Y
+# Für Festplatten von VMs: von mehreren Nodes nutzbar, damit VMs im laufenden Betrieb umziehen können.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-vm
+  labels: { app.kubernetes.io/managed-by: talosvirtmanager }
+  annotations: { storageclass.kubevirt.io/is-default-virt-class: "true" }
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters: { numberOfReplicas: "$COPIES", staleReplicaTimeout: "30", migratable: "true" }
+---
+apiVersion: snapshot.storage.k8s.io/v1
+kind: VolumeSnapshotClass
+metadata:
+  name: longhorn
+  labels: { app.kubernetes.io/managed-by: talosvirtmanager }
+driver: driver.longhorn.io
+deletionPolicy: Delete
+parameters: { type: snap }
+Y
+  fi
+  if [ "$DO_METRICS" = 1 ]; then
+    say "Messwerte"
+    apply approver.yaml
+    apply metrics.yaml
+  fi
 
-if [ -n "$CPS" ]; then
-  say "Talos-API freischalten"
-  PATCH='{"machine":{"features":{"kubernetesTalosAPIAccess":{"enabled":true,"allowedRoles":["os:admin"],"allowedKubernetesNamespaces":["talos-virt-manager"]}}}}'
-  for ip in $CPS; do talosctl -n "$ip" patch machineconfig --mode no-reboot -p "$PATCH"; done
-fi
+  say "TalosVirtManager"
+  apply app.yaml
 
-say "Start abwarten"
-kubectl -n "$NS" rollout restart deployment/talosvirtmanager >/dev/null
-if ! kubectl -n "$NS" rollout status deployment/talosvirtmanager --timeout=300s; then
-  kubectl -n "$NS" get pods
-  kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -8
-  die "Die App ist nicht gestartet. Bei „ImagePullBackOff“: Das Paket auf GitHub muss öffentlich sein (GitHub, Packages, talosvirtmanager, Package settings, Change visibility)."
-fi
+  if [ -n "$CPS" ]; then
+    say "Talos-API freischalten"
+    for ip in $CPS; do
+      # Talos 1.15 kennt dafür ein eigenes Dokument. Ist es schon da, gehört die Freigabe dorthin.
+      local mc; mc=$(talosctl -n "$ip" get machineconfig v1alpha1 -o yaml 2>/dev/null || true)
+      if [[ "$mc" == *'kind: KubeTalosAPIAccessConfig'* ]]; then
+        printf 'apiVersion: v1alpha1\nkind: KubeTalosAPIAccessConfig\nallowedRoles: ["os:admin"]\nallowedKubernetesNamespaces: ["%s"]\n' "$NS" > "$TMP/api.yaml"
+      else
+        printf 'machine:\n  features:\n    kubernetesTalosAPIAccess:\n      enabled: true\n      allowedRoles: ["os:admin"]\n      allowedKubernetesNamespaces: ["%s"]\n' "$NS" > "$TMP/api.yaml"
+      fi
+      talosctl -n "$ip" patch machineconfig --mode no-reboot --patch-file "$TMP/api.yaml"
+    done
+  fi
+  # Auftrag für die App: Nodes vorbereiten. Ohne Zustimmung zum Neustart bleibt das der Oberfläche überlassen.
+  if [ "$RESTART" = 1 ] && [ "$TALOS_OK" = 1 ]; then
+    kubectl -n "$NS" create configmap talosvirtmanager-rollout --from-literal=state=running --from-literal=message= --dry-run=client -o yaml | kubectl apply -f -
+  fi
 
-IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' | awk '{print $1}')
-PW=$(kubectl -n "$NS" get secret talosvirtmanager-admin -o jsonpath='{.data.password}' | base64 -d 2>/dev/null || true)
-say "Fertig"
-note "Adresse:   https://$IP:30443"
-if [ -n "$PW" ]; then note "Passwort:  $PW"; else note "Passwort:  das von dir vergebene"; fi
-note "Der Browser warnt beim ersten Aufruf, weil das Zertifikat selbst erstellt ist."
-if [ -z "$(kubectl get storageclass -o name 2>/dev/null)" ]; then
-  note ""
-  note "Es gibt noch keine Speicherklasse. VMs und Volumes brauchen eine, zum Beispiel Longhorn oder local-path-provisioner."
-fi
+  say "Start abwarten"
+  kubectl -n "$NS" rollout restart deployment/talosvirtmanager >/dev/null
+  if ! kubectl -n "$NS" rollout status deployment/talosvirtmanager --timeout=300s; then
+    kubectl -n "$NS" get pods
+    kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -8
+    die "Die App ist nicht gestartet. Bei „ImagePullBackOff“: Das Paket auf GitHub muss öffentlich sein (GitHub, Packages, talosvirtmanager, Package settings, Change visibility)."
+  fi
+
+  IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' | awk '{print $1}')
+  PW=$(kubectl -n "$NS" get secret talosvirtmanager-admin -o jsonpath='{.data.password}' | base64 -d 2>/dev/null || true)
+  say "Fertig"
+  note "Adresse:   https://$IP:30443"
+  if [ -n "$PW" ]; then note "Passwort:  $PW"; else note "Passwort:  das von dir vergebene"; fi
+  note "Der Browser warnt beim ersten Aufruf, weil das Zertifikat selbst erstellt ist."
+  if [ "$RESTART" = 1 ] && [ "$TALOS_OK" = 1 ]; then note "Die Nodes werden jetzt nacheinander vorbereitet. Den Stand siehst du unter „Einrichtung“."
+  elif [ "$DO_STORAGE$DO_METRICS" != 00 ]; then note "Letzter Schritt: Öffne „Einrichtung“ und klicke auf „Nodes vorbereiten“."; fi
+  if [ "$has_storage$DO_STORAGE" = 00 ]; then note "Es gibt noch keinen Speicher. VMs brauchen einen, siehe „Einrichtung“."; fi
 }
 main "$@"

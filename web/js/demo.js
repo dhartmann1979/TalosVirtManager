@@ -27,7 +27,7 @@ const S = {
     app('coredns', 'kube-system', 'registry.k8s.io/coredns/coredns:v1.14.4', 2, ['talos-01', 'talos-02'], 70, 53, { system: true }), app('longhorn-manager', 'longhorn-system', 'longhornio/longhorn-manager:v1.11.0', 3, ['talos-01', 'talos-02', 'talos-03'], 300, 9500, { system: true, kind: 'daemonset' }),
   ],
   volumes: [vol('fileserver-system', 'vms', 400, ['fileserver']), vol('win-buero-system', 'vms', 120, ['win-buero'], 'lokal', false), vol('homeassistant-system', 'vms', 32, ['homeassistant']), vol('testlabor-system', 'vms', 60, ['testlabor']), vol('nextcloud-daten', 'apps', 200, ['nextcloud']), vol('postgres-daten', 'apps', 20, ['postgres']), vol('altes-archiv', 'apps', 50, [])],
-  classes: [{ name: 'longhorn', provisioner: 'driver.longhorn.io', expandable: true, default: true }, { name: 'lokal', provisioner: 'rancher.io/local-path', expandable: false, default: false }],
+  classes: [{ name: 'longhorn', provisioner: 'driver.longhorn.io', expandable: true, default: true }, { name: 'longhorn-vm', provisioner: 'driver.longhorn.io', expandable: true, default: false, forVms: true, migratable: true }, { name: 'lokal', provisioner: 'rancher.io/local-path', expandable: false, default: false }],
   services: [svc('nextcloud', 'apps', 'ClusterIP', 80, undefined, ['nextcloud']), svc('postgres', 'apps', 'ClusterIP', 5432, undefined, ['postgres']), svc('grafana', 'apps', 'NodePort', 3000, 31300, ['grafana']), svc('homeassistant', 'vms', 'LoadBalancer', 8123, 30812, ['homeassistant'], ['192.168.10.50']), svc('win-rdp', 'vms', 'NodePort', 3389, 30389, ['win-buero'])],
   ingresses: [{ ns: 'apps', name: 'cloud', class: 'traefik', tls: true, address: ['192.168.10.51'], rules: [{ host: 'cloud.example.com', path: '/', service: 'nextcloud', port: 80 }], created: at(20000) }],
   events: [{ at: at(3), count: 14, reason: 'Failed', message: 'Image "ghcr.io/paperless-ngx/paperless-ngx:2.21" wurde nicht gefunden.', ns: 'apps', kind: 'Pod', name: 'paperless' }, { at: at(47), count: 1, reason: 'Unhealthy', message: 'Readiness probe failed: connection refused', ns: 'apps', kind: 'Pod', name: 'grafana' }],
@@ -93,10 +93,12 @@ place();
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');
-  if (path === '/state') return S;
+  if (path === '/state') return { ...S, jobs: S.jobs.map(j => ({ ...j, log: j.log.trim().split('\n').pop() })) };
+  if (path === '/prepare') return { ready: true, nodes: S.nodes.map(n => ({ name: n.name, config: false, restart: false })), rollout: null };
   if (path === '/images') return IMAGES;
   if (path === '/disks') return pools();
   if (p[0] === 'disks') { if (S.jobs.some(j => j.node === p[1] && j.status === 'running')) fail('Auf diesem Node läuft bereits eine Aktion.'); diskJob(DISKS.nodes.find(n => n.name === p[1]), p, b); return {}; }
+  if (p[0] === 'jobs' && method === 'GET') return { text: S.jobs.find(j => j.id === p[1])?.log || '' };
   if (p[0] === 'jobs') { S.jobs.find(j => j.id === p[1]).cancelled = true; return {}; }
   if (path === '/password') return fail('In der Demo gibt es kein Konto.');
   if (p[0] === 'yaml') { const o = [...S.vms, ...S.apps, ...S.volumes, ...S.services].find(x => x.ns === p[2] && x.name === p[3]); return { yaml: `# Beispielausgabe der Demo\nkind: ${p[1]}\nmetadata:\n  name: ${o.name}\n  namespace: ${o.ns}\n` }; }

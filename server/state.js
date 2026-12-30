@@ -13,7 +13,7 @@ export function qty(v) {
 const cond = (o, type) => o.status?.conditions?.find(c => c.type === type);
 const yes = (o, type) => cond(o, type)?.status === 'True';
 const matches = (sel, labels = {}) => sel && Object.keys(sel).length > 0 && Object.entries(sel).every(([k, v]) => labels[k] === v);
-export const isSystem = ns => /^(kube-.*|kubevirt|cdi|talos-virt-manager|local-path-storage|metallb-system|ingress-nginx|traefik|longhorn-system|rook-ceph|cert-manager|flux-system|cilium.*)$/.test(ns);
+export const isSystem = ns => /^(kube-.*|kubevirt|cdi|talos-virt-manager|local-path-storage|metallb-system|ingress-nginx|traefik|longhorn-system|kubelet-serving-cert-approver|rook-ceph|cert-manager|flux-system|cilium.*)$/.test(ns);
 
 export function podMemory(p) {
   const sum = (p.spec.containers || []).reduce((a, c) => a + qty(c.resources?.requests?.memory), 0);
@@ -118,7 +118,8 @@ export function build(r) {
   for (const v of vms) for (const d of v.disks) (usedBy[`${v.ns}/${d.claim}`] ||= new Set()).add(v.name);
   const classes = r.classes.map(c => ({
     name: c.metadata.name, provisioner: c.provisioner, expandable: Boolean(c.allowVolumeExpansion),
-    default: c.metadata.annotations?.['storageclass.kubernetes.io/is-default-class'] === 'true',
+    default: c.metadata.annotations?.['storageclass.kubernetes.io/is-default-class'] === 'true', forVms: c.metadata.annotations?.['storageclass.kubevirt.io/is-default-virt-class'] === 'true',
+    migratable: c.parameters?.migratable === 'true', managed: c.metadata.labels?.['app.kubernetes.io/managed-by'] === 'talosvirtmanager',
   }));
   const volumes = r.pvcs.map(p => ({
     ns: p.metadata.namespace, name: p.metadata.name, system: isSystem(p.metadata.namespace), phase: p.status?.phase, class: p.spec.storageClassName,
@@ -156,7 +157,7 @@ export function build(r) {
       kubevirt: r.vms !== null, cdi: r.dvs !== null, snapshots: r.snapshots !== null, snapshotClass: Boolean(r.snapshotClasses?.length),
       sidecar: (r.kubevirts || []).some(k => k.spec?.configuration?.developerConfiguration?.featureGates?.includes('Sidecar')),
       kvm: nodes.some(n => n.kvm), storage: classes.length > 0, defaultClass: classes.some(c => c.default), metrics: r.metrics !== null,
-      talosApi: r.talosApi !== null,
+      talosApi: r.talosApi !== null, longhorn: r.namespaces.some(n => n.metadata.name === 'longhorn-system'),
     },
   };
 }

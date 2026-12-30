@@ -1,12 +1,16 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
+import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as auth from './auth.js';
 import { routes } from './actions.js';
 import { invalidate } from './state.js';
 import { reconcile } from './jobs.js';
+import { step } from './prepare.js';
 import { upgrade } from './console.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -33,26 +37,46 @@ async function readBody(req) {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw Object.assign(new Error('Ungültige Anfrage.'), { status: 400 });
   return b;
 }
-async function asset(pathname, res) {
+const gzip = promisify(zlib.gzip), files = new Map();
+const tag = d => `"${crypto.createHash('sha1').update(d).digest('base64url')}"`;
+const same = (req, etag) => (req.headers['if-none-match'] || '').replace(/^W\//, '') === etag;
+/** Antwort komprimiert und nur, wenn sich etwas geändert hat. */
+async function reply(req, res, body, headers) {
+  const data = Buffer.isBuffer(body) ? body : Buffer.from(body), etag = tag(data);
+  res.setHeader('etag', etag); res.setHeader('vary', 'accept-encoding');
+  if (same(req, etag)) { res.writeHead(304, { 'cache-control': headers['cache-control'] }); return res.end(); }
+  const zip = data.length > 1400 && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  res.writeHead(200, { ...headers, ...(zip && { 'content-encoding': 'gzip' }) });
+  res.end(zip ? await gzip(data, { level: 4 }) : data);
+}
+async function asset(req, pathname, res) {
   const vendor = /^\/vendor\/([a-z-]+)\/(.+)$/.exec(pathname);
   if (vendor && !Object.hasOwn(VENDOR, vendor[1])) return send(res, 404, { error: 'Nicht gefunden.' });
   const base = vendor ? path.join(MODULES, VENDOR[vendor[1]]) : WEB;
-  const file = path.normalize(path.join(base, vendor ? vendor[2] : pathname === '/' ? 'index.html' : pathname));
-  if (!file.startsWith(base + path.sep) || !TYPES[path.extname(file)]) return send(res, 404, { error: 'Nicht gefunden.' });
-  try {
-    const data = await fs.readFile(file);
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)], 'cache-control': vendor ? 'max-age=86400' : 'no-cache' });
-    res.end(data);
-  } catch { send(res, 404, { error: 'Nicht gefunden.' }); }
+  const file = path.normalize(path.join(base, vendor ? vendor[2] : pathname === '/' ? 'index.html' : pathname)), type = TYPES[path.extname(file)];
+  if (!file.startsWith(base + path.sep) || !type) return send(res, 404, { error: 'Nicht gefunden.' });
+  let f = files.get(file);
+  if (!f) {
+    // Dateien ändern sich im Container nie: einmal lesen und komprimieren.
+    let data; try { data = await fs.readFile(file); } catch { return send(res, 404, { error: 'Nicht gefunden.' }); }
+    f = { data, etag: tag(data), zip: data.length > 1400 ? await gzip(data, { level: 9 }) : null };
+    if (process.env.NODE_ENV === 'production') files.set(file, f);
+  }
+  const headers = { 'content-type': type, etag: f.etag, vary: 'accept-encoding', 'cache-control': vendor ? 'max-age=86400' : 'no-cache' };
+  if (same(req, f.etag)) { res.writeHead(304, headers); return res.end(); }
+  const zip = f.zip && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+  res.writeHead(200, { ...headers, ...(zip && { 'content-encoding': 'gzip' }) }); res.end(zip ? f.zip : f.data);
 }
 
 async function handle(req, res) {
   res.setHeader('content-security-policy', "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('cross-origin-opener-policy', 'same-origin');
+  res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   const u = new URL(req.url, 'http://x'), ip = req.socket.remoteAddress;
   if (u.pathname === '/healthz') return send(res, 200, { ok: true });
-  if (!u.pathname.startsWith('/api/')) return req.method === 'GET' ? asset(u.pathname, res) : send(res, 405, { error: 'Nicht erlaubt.' });
+  if (!u.pathname.startsWith('/api/')) return req.method === 'GET' ? asset(req, u.pathname, res) : send(res, 405, { error: 'Nicht erlaubt.' });
   // Eigener Header plus SameSite=Strict: fremde Seiten können keine Aktionen auslösen.
   if (req.method !== 'GET' && req.headers['x-tvm'] !== '1') return send(res, 403, { error: 'Anfrage abgelehnt.' });
 
@@ -65,7 +89,7 @@ async function handle(req, res) {
     return send(res, 200, {}, { 'set-cookie': auth.cookie() });
   }
   if (!auth.valid(req)) return send(res, 401, { error: 'Bitte anmelden.' });
-  if (u.pathname === '/api/logout' && req.method === 'POST') return send(res, 200, {}, { 'set-cookie': auth.clearCookie });
+  if (u.pathname === '/api/logout' && req.method === 'POST') { auth.logout(req); return send(res, 200, {}, { 'set-cookie': auth.clearCookie }); }
 
   for (const r of table) {
     const hit = r.method === req.method && r.re.exec(u.pathname);
@@ -77,6 +101,7 @@ async function handle(req, res) {
     const out = await r.fn(p, body, u.searchParams);
     if (req.method !== 'GET') { invalidate(); log({ event: 'action', method: req.method, path: u.pathname, ip }); }
     if (Buffer.isBuffer(out)) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return res.end(out); }
+    if (req.method === 'GET') return reply(req, res, JSON.stringify(out ?? {}), { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
     return send(res, 200, out ?? {});
   }
   send(res, 404, { error: 'Nicht gefunden.' });
@@ -99,10 +124,13 @@ for (let i = 1; ; i++) {
   }
 }
 const plain = process.env.INSECURE_HTTP === '1';
-const srv = plain ? http.createServer(onRequest) : https.createServer({ ...auth.tls(), minVersion: 'TLSv1.2' }, onRequest);
+let cert = await auth.tls();
+const srv = plain ? http.createServer(onRequest) : https.createServer({ ...cert, minVersion: 'TLSv1.2' }, onRequest);
 srv.on('upgrade', (req, socket, head) => upgrade(req, socket, head, log));
 const port = Number(process.env.PORT || 8443);
 srv.listen(port, () => log({ event: 'ready', port, tls: !plain }));
-const tick = () => reconcile().catch(e => log({ event: 'reconcile', message: e.message }));
+// Erneuerte Zertifikate ohne Neustart übernehmen.
+if (!plain) setInterval(async () => { try { const c = await auth.tls(); if (c.cert !== cert.cert) { srv.setSecureContext({ ...c, minVersion: 'TLSv1.2' }); cert = c; log({ event: 'certificate' }); } } catch (e) { log({ event: 'certificate', message: e.message }); } }, 600_000).unref();
+const tick = () => reconcile().then(step).catch(e => log({ event: 'reconcile', message: e.message }));
 tick(); setInterval(tick, 20_000);
 process.on('SIGTERM', () => { srv.close(() => process.exit(0)); srv.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref(); });

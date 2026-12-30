@@ -30,7 +30,12 @@ export async function init() {
   secret = Object.fromEntries(Object.entries(s.data).map(([k, v]) => [k, b64(v)]));
   if (!secret.sessionKey || !(secret.password || secret.passwordHash)) throw new Error(`Secret ${NAME} ist unvollständig. Lösche es, dann wird es neu angelegt.`);
 }
-export const tls = () => ({ cert: secret['tls.crt'], key: secret['tls.key'] });
+/** Eigenes Zertifikat aus dem Secret „talosvirtmanager-tls“, sonst das selbst erstellte. */
+export async function tls() {
+  const own = await get(url('secret', ownNamespace, 'talosvirtmanager-tls')).then(s => ({ cert: b64(s.data['tls.crt']), key: b64(s.data['tls.key']) }), () => null);
+  if (own) try { if (new crypto.X509Certificate(own.cert).checkPrivateKey(crypto.createPrivateKey(own.key))) return own; } catch { /* unbrauchbar */ }
+  return { cert: secret['tls.crt'], key: secret['tls.key'] };
+}
 
 export function verify(pw) {
   if (typeof pw !== 'string' || !pw || pw.length > 200) return false;
@@ -45,15 +50,18 @@ export async function changePassword(old, next) {
   secret = { ...secret, password: undefined, passwordHash: `${salt}:${hash(next, salt)}`, sessionKey };
 }
 
+const COOKIE = /(?:^|;\s*)__Host-tvm=(\d+)\.([0-9a-f]+)\.([0-9a-f]+)/;
 const sign = v => crypto.createHmac('sha256', secret.sessionKey).update(v).digest('hex');
 export function cookie() {
   const v = `${Date.now() + HOURS * 3600_000}.${crypto.randomBytes(8).toString('hex')}`;
   return `__Host-tvm=${v}.${sign(v)}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${HOURS * 3600}`;
 }
+const ended = new Map();
+export function logout(req) { const c = COOKIE.exec(req.headers.cookie || ''); if (c) { for (const [k, t] of ended) if (t < Date.now()) ended.delete(k); ended.set(c[2], Number(c[1])); } }
 export const clearCookie = '__Host-tvm=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0';
 export function valid(req) {
-  const c = /(?:^|;\s*)__Host-tvm=(\d+)\.([0-9a-f]+)\.([0-9a-f]+)/.exec(req.headers.cookie || '');
-  return Boolean(c) && Number(c[1]) > Date.now() && same(sign(`${c[1]}.${c[2]}`), c[3]);
+  const c = COOKIE.exec(req.headers.cookie || '');
+  return Boolean(c) && Number(c[1]) > Date.now() && !ended.has(c[2]) && same(sign(`${c[1]}.${c[2]}`), c[3]);
 }
 
 const fails = new Map();

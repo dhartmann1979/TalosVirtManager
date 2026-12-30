@@ -2,51 +2,77 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: npm }
       - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm test
       - name: Kubernetes-API-Server für den Integrationstest laden
         run: |
           mkdir -p /tmp/envtest
-          curl -fsSL https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-v1.36.0/envtest-v1.36.0-linux-amd64.tar.gz | tar xz -C /tmp/envtest --strip-components=2
+          curl -fsSL -o /tmp/envtest.tgz https://github.com/kubernetes-sigs/controller-tools/releases/download/envtest-v1.36.0/envtest-v1.36.0-linux-amd64.tar.gz
+          tar xzf /tmp/envtest.tgz -C /tmp/envtest --strip-components=2
       - run: npm run test:api
         env: { ENVTEST: /tmp/envtest }
-      - run: bash -n install.sh && shellcheck install.sh
+      - run: shellcheck install.sh && bash test/install.test.sh
+      - id: v
+        run: echo "version=$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"
   image:
     needs: test
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions: { contents: read, packages: write }
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha
-            type=semver,pattern={{version}}
-      - uses: docker/build-push-action@v6
+      - name: Image bauen und im Container kurz anlaufen lassen
+        run: |
+          docker buildx build --load -t probe .
+          docker run --rm --read-only --cap-drop ALL --user 1000 probe talosctl version --client
+          docker run --rm --read-only --cap-drop ALL --user 1000 probe node --check server/index.js
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+          tags: |
+            ghcr.io/dhartmann1979/talosvirtmanager:${{ needs.test.outputs.version }}
+            ghcr.io/dhartmann1979/talosvirtmanager:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
+  release:
+    needs: [test, image]
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Version veröffentlichen, falls noch nicht geschehen
+        env: { GH_TOKEN: "${{ github.token }}", V: "v${{ needs.test.outputs.version }}" }
+        run: gh release view "$V" >/dev/null 2>&1 || gh release create "$V" deploy/install.yaml install.sh --target "$GITHUB_SHA" --title "$V" --generate-notes
+  oeffentlich:
+    name: Image ist ohne Anmeldung ladbar
+    needs: [test, image]
+    runs-on: ubuntu-latest
+    steps:
+      - env: { V: "${{ needs.test.outputs.version }}" }
+        run: |
+          token=$(curl -fsS "https://ghcr.io/token?scope=repository:dhartmann1979/talosvirtmanager:pull" | jq -r .token)
+          curl -fsS -o /dev/null -H "Authorization: Bearer $token" -H 'Accept: application/vnd.oci.image.index.v1+json' "https://ghcr.io/v2/dhartmann1979/talosvirtmanager/manifests/$V" || { echo "::error::Das Image ist nicht öffentlich. GitHub, Packages, talosvirtmanager, Package settings, Change visibility: Public"; exit 1; }

@@ -228,3 +228,5 @@ pre.out{margin:0;background:#052b3b;color:#fff;padding:16px;overflow:auto;max-he
 #form .row:has(.check){gap:12px 28px}
 .menu>div.left{right:auto;left:0}.clipmenu p{padding:8px 12px;color:#a9c2cd;border-bottom:1px solid #1f4a5c;margin-bottom:4px}
 @media(max-width:860px){#desk .dtabs>.btn{font-size:0;gap:0;width:38px;padding:0}.dtabs{padding-right:10px}}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.even .status{width:92px}

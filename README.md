@@ -14,24 +14,26 @@ Der Installer zeigt vorher, was er tut, und fragt nach. Danach nennt er Adresse 
 
 **Voraussetzungen:** `kubectl` mit Admin-Zugriff auf den Cluster, für die Node-Funktionen zusätzlich ein eingerichtetes `talosctl`. Unter Windows läuft der Befehl in WSL oder Git Bash.
 
-Der Installer richtet ein, was fehlt:
+Der Installer richtet ein, was fehlt. Vorhandenes bleibt in seiner Version. Jede Datei hat eine feste Version und wird vor dem Anwenden mit ihrer Prüfsumme verglichen.
 
 | Baustein | Wofür | Abwählen |
 |---|---|---|
 | TalosVirtManager | die Oberfläche, Namespace `talos-virt-manager` | – |
-| KubeVirt und CDI (neueste Version), KubeVirt-Funktion `Sidecar` | VMs, Betriebssystem-Abbilder, Zwischenablage | `--no-kubevirt` |
-| Talos-API-Zugriff für den Namespace (Rolle `os:admin`) | Neustart, Upgrade, Konfiguration der Nodes | `--no-talos-api` |
+| KubeVirt 1.10.0 (mit Funktion `Sidecar`) und CDI 1.67.0 | VMs, Betriebssystem-Abbilder, Zwischenablage | `--no-kubevirt` |
+| Longhorn 1.13.1 und Snapshot-Controller | Speicher für VMs und Apps, nur wenn es noch keinen gibt | `--no-storage` |
+| metrics-server 0.9.2 und Zertifikats-Freigabe | Auslastung der Nodes | `--no-metrics` |
+| Talos-API-Zugriff für den Namespace (Rolle `os:admin`) | Nodes und Laufwerke verwalten | `--no-talos-api` |
 
-Optionen anhängen: `… | bash -s -- --yes --no-talos-api`. Entfernen: `… | bash -s -- --uninstall`.
+Longhorn braucht auf jedem Node die Systemerweiterungen `iscsi-tools` und `util-linux-tools`. Fehlen sie, fragt der Installer, ob die App sie einspielen darf. Dabei startet jeder Node nacheinander einmal neu. Ohne Rückfrage geht das mit `--restart-nodes`, später jederzeit unter „Einrichtung“.
+
+Optionen anhängen: `… | bash -s -- --yes --no-metrics`. Entfernen: `… | bash -s -- --uninstall`.
 
 Nur die Oberfläche, ohne Skript:
 
 ```bash
-kubectl apply -f https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main/deploy/install.yaml
+kubectl apply --server-side -f https://github.com/dhartmann1979/TalosVirtManager/releases/latest/download/install.yaml
 kubectl -n talos-virt-manager get secret talosvirtmanager-admin -o jsonpath='{.data.password}' | base64 -d
 ```
-
-Eine **Speicherklasse** (zum Beispiel Longhorn) installiert der Installer nicht, weil die Wahl von deinen Festplatten abhängt. Ohne sie lassen sich keine VMs anlegen. Die Seite „Einrichtung“ zeigt, was noch fehlt.
 
 ## Was geht
 
@@ -45,7 +47,11 @@ Eine **Speicherklasse** (zum Beispiel Longhorn) installiert der Installer nicht,
 
 ## Sicherheit
 
-Wer sich anmelden kann, steuert den ganzen Cluster samt Nodes. Port 30443 gehört deshalb nur ins interne Netz oder hinter ein VPN. Passwort und Zertifikat entstehen beim ersten Start im Cluster und stehen nie im Repo. Das Zertifikat ist selbst signiert.
+Wer sich anmelden kann, steuert den ganzen Cluster samt Nodes. Port 30443 gehört deshalb nur ins interne Netz oder hinter ein VPN. Passwort und Zertifikat entstehen beim ersten Start im Cluster und stehen nie im Repo. Das Zertifikat ist selbst signiert. Ein eigenes hinterlegst du so, es gilt nach spätestens zehn Minuten:
+
+```bash
+kubectl -n talos-virt-manager create secret tls talosvirtmanager-tls --cert=zertifikat.pem --key=schluessel.pem
+```
 
 Passwort vergessen: `kubectl -n talos-virt-manager delete secret talosvirtmanager-admin` und danach `kubectl -n talos-virt-manager rollout restart deployment/talosvirtmanager`. Es entsteht ein neues.
 

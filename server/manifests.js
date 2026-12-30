@@ -24,7 +24,8 @@ export function image(v) {
   return v;
 }
 const meta = (n, ns, extra) => ({ name: n, namespace: ns, labels: { ...MANAGED, ...extra } });
-const storage = (gi, storageClass, shared) => ({
+const storage = (gi, storageClass, shared, volumeMode) => ({
+  ...(volumeMode && { volumeMode }),
   accessModes: [shared ? 'ReadWriteMany' : 'ReadWriteOnce'],
   resources: { requests: { storage: `${gi}Gi` } },
   ...(storageClass && { storageClassName: name(storageClass, 'Speicherklasse') }),
@@ -61,7 +62,7 @@ export const DESKTOPS = { xfce: { ubuntu2404: ['xubuntu-desktop-minimal'], debia
 const KEYBOARDS = ['de', 'ch', 'us', 'gb', 'fr'];
 
 /** Liefert { vm, secret } für eine neue VM. source: image | url | iso */
-export function vm(f) {
+export function vm(f, volumeMode) {
   const n = name(f.name), ns = name(f.ns, 'Bereich');
   if (n.length > 50) fail('Name: höchstens 50 Zeichen, weil daraus die Festplattennamen entstehen.');
   const cores = int(f.cores, 1, 128, 'CPU-Kerne'), mem = int(f.memory, 1, 2048, 'Arbeitsspeicher');
@@ -86,14 +87,14 @@ export function vm(f) {
   const volumes = [{ name: 'system', dataVolume: { name: `${n}-system` } }];
   const templates = [{
     metadata: { name: `${n}-system`, labels: { ...MANAGED } },
-    spec: { storage: storage(disk, f.storageClass, f.shared), source: src ? { http: { url: src } } : { blank: {} } },
+    spec: { storage: storage(disk, f.storageClass, f.shared, volumeMode), source: src ? { http: { url: src } } : { blank: {} } },
   }];
   if (isoUrl) {
     disks.push({ name: 'iso', bootOrder: 2, cdrom: { bus: 'sata' } });
     volumes.push({ name: 'iso', dataVolume: { name: `${n}-iso` } });
     templates.push({
       metadata: { name: `${n}-iso`, labels: { ...MANAGED } },
-      spec: { storage: storage(int(f.isoSize ?? 8, 1, 64, 'Größe der ISO-Datei'), f.storageClass, f.shared), source: { http: { url: isoUrl } } },
+      spec: { storage: storage(int(f.isoSize ?? 8, 1, 64, 'Größe der ISO-Datei'), f.storageClass, f.shared, volumeMode), source: { http: { url: isoUrl } } },
     });
   }
 

@@ -9,6 +9,7 @@ Weboberfläche für Talos Linux mit KubeVirt. Node.js ohne Framework, Oberfläch
 
 ## Regeln
 - Sprache der Oberfläche, Doku und Meldungen: Deutsch, per Du, ohne Kubernetes-Jargon, wo es ein normales Wort gibt.
+- Jede Änderung an App oder Manifest bekommt eine neue Version in `package.json`, `deploy/install.yaml` und `docs/GEDAECHTNIS.md`. Die CI veröffentlicht sie.
 - Der Einzeiler im README muss immer funktionieren. `install.sh` läuft per `curl | bash`: stdin ist das Skript, Rückfragen lesen von `/dev/tty`.
 - Neue API-Aufrufe brauchen das passende Recht in `deploy/install.yaml`. `test/api.test.js` läuft mit genau diesen Rechten. Rechte so klein wie möglich, Secrets nie clusterweit lesbar.
 - HTML nur über die Vorlage `h` in `web/js/ui.js` erzeugen, sie maskiert alle Werte.
@@ -19,9 +20,10 @@ Weboberfläche für Talos Linux mit KubeVirt. Node.js ohne Framework, Oberfläch
 - `server/index.js` HTTP, Anmeldung, statische Dateien
 - `server/actions.js` alle API-Routen, `server/state.js` Cluster zu einfachem Modell, `server/manifests.js` Formulare zu Kubernetes-Objekten
 - `server/talos.js` talosctl, `server/jobs.js` lange Node-Aktionen, `server/auth.js` Konto und Sitzungen, `server/k8s.js` API-Client
+- `server/prepare.js` Nodes für Longhorn und Messwerte vorbereiten
 - `server/disks.js` Laufwerke (Talos, Longhorn, local-path). Hier wird gelöscht: Schutzregeln nur mit Test ändern
 - `server/console.js` und `web/js/console.js` VM-Konsolen, `keys.js` Tastatur, `layouts.js` erzeugt mit `tools/tastatur.py`, `demo-screen.js` nachgestellte Bildschirme
 - `web/js/app.js` Ansichten und Aktionen, `forms.js` Formulare, `ui.js` Bausteine, `demo.js` nachgestellter Cluster
 
 ## Prüfen
-`npm test`, `ENVTEST=… npm run test:api`, `bash -n install.sh`, dann `npm run demo` im Browser ansehen (hell, dunkel, 390 px).
+`npm test`, `ENVTEST=… npm run test:api`, `shellcheck install.sh`, `bash test/install.test.sh`, dann `npm run demo` im Browser ansehen (hell, dunkel, 390 px).

@@ -7,6 +7,7 @@ import { qty, build } from '../server/state.js';
 import { redact, parseServices, upgradeArgs } from '../server/talos.js';
 import { evictable } from '../server/jobs.js';
 import * as disks from '../server/disks.js';
+import { missing as needs, schematic } from '../server/prepare.js';
 import { parseStream } from '../server/talos.js';
 
 import { strokes, missing, typeText, LAYOUTS } from '../web/js/keys.js';
@@ -119,4 +120,23 @@ test('Laufwerke: wer nutzt den Pfad noch', () => {
 });
 test('Ausgabe von talosctl mit mehreren JSON-Dokumenten', () => {
   assert.deepEqual(parseStream('{\n    "a": {\n        "b": 1\n    }\n}\n{\n    "a": 2\n}\n'), [{ a: { b: 1 } }, { a: 2 }]); assert.deepEqual(parseStream(''), []);
+});
+const ext = (name, extraInfo) => ({ spec: { metadata: { name, extraInfo } } });
+test('Node-Vorbereitung: alte und neue Talos-Konfiguration', () => {
+  const want = { folder: true, certs: true, extensions: true }, old = needs({ docs: [{ machine: { kubelet: { image: 'x' } } }], ext: [ext('iscsi-tools')] }, want, 'v1.14.9'), neu = needs({ docs: [{ machine: {} }, { kind: 'KubeletConfig', image: 'x' }], ext: [] }, want, 'v1.15.0');
+  assert.deepEqual(old.extensions, ['util-linux-tools']); assert.deepEqual(old.patches[1], { machine: { kubelet: { extraArgs: { 'rotate-server-certificates': 'true' } } } }); assert.equal(neu.patches[1].kind, 'KubeletConfig');
+  assert.equal(needs({ docs: [{ machine: {} }], ext: [] }, want, 'v1.11.2').patches[0].machine.kubelet.extraMounts[0].destination, '/var/mnt/longhorn');
+  const done = needs({ docs: [{ machine: {} }, { kind: 'KubeletConfig', extraArgs: { 'rotate-server-certificates': true } }, { kind: 'UserVolumeConfig', name: 'longhorn' }], ext: [ext('iscsi-tools'), ext('util-linux-tools')] }, want, 'v1.15.0'); assert.deepEqual(done, { patches: [], extensions: [] });
+});
+test('Bauplan: vorhandene Erweiterungen und Kernel-Optionen bleiben', () => {
+  const s = schematic([ext('schematic', 'customization:\n  extraKernelArgs: [quiet]\n  systemExtensions:\n    officialExtensions: [siderolabs/intel-ucode]\n'), ext('intel-ucode')], ['iscsi-tools']);
+  assert.match(s, /quiet/); assert.match(s, /intel-ucode[\s\S]*iscsi-tools/); assert.throws(() => schematic([ext('nvidia')], ['iscsi-tools']), /von Hand/); assert.match(schematic([], ['iscsi-tools']), /siderolabs\/iscsi-tools/);
+});
+test('Version steht überall gleich', () => {
+  const read = f => fs.readFileSync(new URL(`../${f}`, import.meta.url), 'utf8'), v = JSON.parse(read('package.json')).version;
+  assert.ok(read('deploy/install.yaml').includes(`talosvirtmanager:${v}\n`), 'deploy/install.yaml'); assert.ok(read('docs/GEDAECHTNIS.md').includes(`Version ${v}`), 'docs/GEDAECHTNIS.md');
+});
+test('Rechte: Secrets sind clusterweit weder lesbar noch änderbar', () => {
+  const rules = fs.readFileSync(new URL('../deploy/install.yaml', import.meta.url), 'utf8').split('kind: ClusterRole\n')[1].split('---')[0].split('\n').filter(l => /resources: \[.*secrets/.test(l));
+  assert.equal(rules.length, 1); assert.match(rules[0], /verbs: \[create\]/);
 });

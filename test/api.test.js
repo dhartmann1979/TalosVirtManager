@@ -200,6 +200,22 @@ test('Laufwerk einbinden, auslagern, entfernen', { timeout: 120_000 }, async () 
   const e = await done(); assert.equal(e.status, 'done', e.log); const spec = JSON.parse(kubectl(['-n', 'longhorn-system', 'get', 'nodes.longhorn.io', 'node-a', '-o', 'json'])).spec; assert.deepEqual(spec.disks, {}); assert.equal((await see()).sdb.state, 'free');
   fs.rmSync(f('talosconfig'));
 });
+test('Node-Vorbereitung läuft über den gespeicherten Auftrag', { timeout: 90_000 }, async () => {
+  fs.writeFileSync(f('talos.json'), JSON.stringify({ at: new Date().toISOString(), volumes: [], disks: [], ext: [{ name: 'iscsi-tools' }, { name: 'util-linux-tools' }], config: 'version: v1alpha1\nmachine:\n  type: controlplane\n' })); fs.writeFileSync(f('talosconfig'), 'x');
+  apply({ apiVersion: 'storage.k8s.io/v1', kind: 'StorageClass', metadata: { name: 'longhorn-vm', labels: { 'app.kubernetes.io/managed-by': 'talosvirtmanager' }, annotations: { 'storageclass.kubevirt.io/is-default-virt-class': 'true' } }, provisioner: 'driver.longhorn.io', parameters: { migratable: 'true' } });
+  await state(); assert.deepEqual((await ok('GET', '/prepare')).nodes, [{ name: 'node-a', config: true, restart: false }]);
+  await ok('POST', '/prepare', {}); let r; for (let i = 0; i < 40; i++) { await sleep(1500); r = await ok('GET', '/prepare'); if (!r.rollout && !r.nodes[0].config) break; }
+  assert.deepEqual([r.rollout, r.nodes[0].config], [null, false]); assert.match(fs.readFileSync(f('talos.json'), 'utf8'), /volumeType: directory/);
+  await ok('POST', '/vms', { name: 'mig01', ns: 'vms', source: 'image', image: 'debian13', shared: true, cores: 1, memory: 1, disk: 20, password: 'x' });
+  assert.equal(JSON.parse(kubectl(['-n', 'vms', 'get', 'virtualmachine', 'mig01', '-o', 'json'])).spec.dataVolumeTemplates[0].spec.storage.volumeMode, 'Block'); await ok('DELETE', '/vms/vms/mig01'); fs.rmSync(f('talosconfig'));
+});
+test('Antworten: komprimiert, unverändert als 304, abgemeldet heißt abgemeldet', async () => {
+  const a = await new Promise(r => https.get({ host: '127.0.0.1', port: APP, path: '/api/images', rejectUnauthorized: false, headers: { cookie } }, x => { x.resume(); r(x); })); assert.ok(a.headers.etag);
+  assert.equal(await new Promise(r => https.get({ host: '127.0.0.1', port: APP, path: '/api/images', rejectUnauthorized: false, headers: { cookie, 'if-none-match': a.headers.etag } }, x => { x.resume(); r(x.statusCode); })), 304);
+  assert.equal(await new Promise(r => https.get({ host: '127.0.0.1', port: APP, path: '/js/app.js', rejectUnauthorized: false, headers: { 'accept-encoding': 'gzip' } }, x => { x.resume(); r(x.headers['content-encoding']); })), 'gzip');
+  const pw = Buffer.from(kubectl(['-n', 'talos-virt-manager', 'get', 'secret', 'talosvirtmanager-admin', '-o', 'jsonpath={.data.password}']), 'base64').toString(), c = (await call('POST', '/login', { password: pw }, { cookie: '' })).headers['set-cookie'][0].split(';')[0];
+  assert.equal((await call('GET', '/images', null, { cookie: c })).status, 200); await call('POST', '/logout', {}, { cookie: c }); assert.equal((await call('GET', '/images', null, { cookie: c })).status, 401);
+});
 test('Fremde Pfade und Selbstzerstörung sind gesperrt', async () => {
   assert.equal((await call('DELETE', '/apps/deployment/talos-virt-manager/talosvirtmanager')).status, 400);
   assert.equal((await call('GET', '/yaml/secret/talos-virt-manager/talosvirtmanager-admin')).status, 400);

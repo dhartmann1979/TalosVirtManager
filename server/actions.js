@@ -5,6 +5,7 @@ import { state } from './state.js';
 import * as m from './manifests.js';
 import * as talos from './talos.js';
 import * as jobs from './jobs.js';
+import * as prepare from './prepare.js';
 import * as disks from './disks.js';
 import { screenshot } from './console.js';
 import { changePassword } from './auth.js';
@@ -32,7 +33,12 @@ function protect(ns) { if (ns === ownNamespace) throw new InputError('TalosVirtM
 
 /** Schlüssel: „METHODE Muster“. Platzhalter kommen dekodiert in p an, der Body in b, die Query in q. */
 export const routes = {
-  'GET /state': async () => ({ ...(await state()), jobs: jobs.jobs, setup: { ...(await state()).setup, talosReady: talos.available() } }),
+  // Verläufe können lang werden, hier reicht die letzte Zeile.
+  'GET /state': async () => ({ ...(await state()), jobs: jobs.jobs.map(({ log, ...j }) => ({ ...j, log: log.trim().split('\n').pop() })), setup: { ...(await state()).setup, talosReady: talos.available() } }),
+  'GET /jobs/:id': async p => ({ text: jobs.jobs.find(j => j.id === p.id)?.log || '' }),
+  'GET /prepare': () => prepare.overview(),
+  'POST /prepare': () => prepare.begin(),
+  'DELETE /prepare': () => prepare.stop(),
   'GET /images': async () => Object.entries(m.IMAGES).map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, desktop: Boolean(m.DESKTOPS.xfce[id]) })),
   'POST /password': async (p, b) => { await changePassword(b.old, b.next); return { relogin: true }; },
   'GET /yaml/:kind/:ns/:name': async p => {
@@ -44,16 +50,19 @@ export const routes = {
 
   // Virtuelle Maschinen
   'POST /vms': async (p, b) => {
-    const { vm, secret } = m.vm(b);
+    const cls = (await state()).classes, use = cls.find(c => b.storageClass ? c.name === b.storageClass : c.forVms) || cls.find(c => c.default);
+    const { vm, secret } = m.vm(b, b.shared && use?.migratable ? 'Block' : undefined);
     await ensureNamespace(b.ns);
     if (b.clipboard) await ensureClip(b.ns);
-    if (secret) await post(url('secret', b.ns), secret);
-    try {
-      const made = await post(url('vm', b.ns), vm);
-      if (secret) await merge(url('secret', b.ns, secret.metadata.name), { metadata: { ownerReferences: [{ apiVersion: 'kubevirt.io/v1', kind: 'VirtualMachine', name: made.metadata.name, uid: made.metadata.uid }] } });
-    } catch (e) {
-      if (secret) await get(url('vm', b.ns, vm.metadata.name)).catch(() => del(url('secret', b.ns, secret.metadata.name)).catch(() => {}));
-      throw e;
+    const made = await post(url('vm', b.ns), vm);
+    // Erst die VM, dann das Secret mit ihr als Besitzer: So braucht die App kein Recht, Secrets zu ändern oder zu lesen.
+    // Der Start wartet von selbst, bis das Secret da ist.
+    if (secret) {
+      secret.metadata.ownerReferences = [{ apiVersion: 'kubevirt.io/v1', kind: 'VirtualMachine', name: made.metadata.name, uid: made.metadata.uid }];
+      try { await post(url('secret', b.ns), secret); } catch (e) {
+        await del(url('vm', b.ns, vm.metadata.name), { propagationPolicy: 'Background', preconditions: { uid: made.metadata.uid } }).catch(() => {});
+        throw e.status === 409 ? new KubeError(409, `Es gibt noch Zugangsdaten einer früheren VM „${vm.metadata.name}“. Warte kurz, bis sie gelöscht sind, oder nimm einen anderen Namen.`) : e;
+      }
     }
     return {};
   },
@@ -128,7 +137,7 @@ export const routes = {
       case 'cordon': return jobs.cordon(p.name, true);
       case 'uncordon': return jobs.cordon(p.name, false);
       case 'drain': return jobs.startDrain(p.name);
-      case 'reboot': case 'shutdown': case 'upgrade': return jobs.power(p.name, p.action, b);
+      case 'reboot': case 'shutdown': case 'upgrade': return jobs.powerFrom(p.name, p.action, b);
       case 'patch': return { text: await talos.patch(await nodeIp(p.name), b.patch, b.dryRun !== false) };
     }
     throw new KubeError(404, 'Unbekannte Aktion.');

@@ -4,6 +4,7 @@ import * as F from './forms.js';
 import * as C from './console.js';
 
 let grid = true; try { grid = localStorage.getItem('tvm-vms') !== 'liste'; } catch { /* ohne Speicher: Kacheln */ }
+let R = null, rAt = 0; // Stand der Node-Vorbereitung
 let D = null, dAt = 0, dBusy = false, dKey = ''; // Laufwerke, seltener geladen als der Rest
 let S, view = '', panel = null, panelKey = '', last = '', showSystem = false, offline = false;
 const { act } = F;
@@ -12,7 +13,7 @@ const btn = (a, label, { ic, cls = '', off, title } = {}) => h`<button class="bt
 const iconBtn = (a, id, label, ic) => h`<button class="btn icon" data-act="${a}" data-id="${id}" aria-label="${label}" title="${label}">${icon(ic)}</button>`;
 const open = (type, o) => `${type}|${o.ns || ''}|${o.name}|${o.kind || ''}`;
 const link = (type, o) => h`<button class="link" data-open="${open(type, o)}">${o.name}</button>`;
-const cells = (heads, rows) => h`<div class="scroll"><table class="stack"><thead><tr>${heads.map(x => h`<th scope="col">${x}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
+const cells = (heads, rows) => h`<div class="scroll"><table class="stack"><thead><tr>${heads.map(x => h`<th scope="col">${x || h`<span class="vh">Aktionen</span>`}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 const td = (l, x) => h`<td data-l="${l}">${x}</td>`;
 const empty = (title, text, button) => h`<div class="empty"><h2>${title}</h2><p class="soft">${text}</p>${button}</div>`;
 const chip = (ic, green) => h`<span class="chip ${green ? 'g' : ''}">${icon(ic)}</span>`;
@@ -163,7 +164,7 @@ const VIEWS = {
   },
   einrichtung: {
     title: 'Einrichtung', icon: 'setup', nosearch: true, count: () => setupOpen() || '',
-    render: () => h`<section><ul class="list">${checks().map(c => h`<li>${status(c.ok ? ['ok', 'Bereit'] : c.need ? ['bad', 'Fehlt'] : ['warn', 'Optional'])}<div><b>${c.title}</b><br><span class="soft">${c.ok ? c.good : c.text}</span>${!c.ok && c.cmd && h`<div class="cmd" style="margin-top:10px"><pre class="out">${c.cmd}</pre><button class="btn" data-copy="${c.cmd}">Kopieren</button></div>`}${!c.ok && c.url && h`<p><a href="${c.url[0]}" target="_blank" rel="noopener">${c.url[1]}</a></p>`}</div></li>`)}</ul></section>
+    render: () => h`<section><ul class="list even">${checks().map(c => h`<li>${status(c.ok ? ['ok', 'Bereit'] : c.busy ? ['busy', 'Läuft'] : c.need ? ['bad', 'Fehlt'] : ['warn', 'Optional'])}<div><b>${c.title}</b><br><span class="soft">${c.ok ? c.good : c.text}</span>${!c.ok && c.cmd && h`<div class="cmd" style="margin-top:10px"><pre class="out">${c.cmd}</pre><button class="btn" data-copy="${c.cmd}">Kopieren</button></div>`}${!c.ok && c.html && h`<div style="margin-top:10px">${c.html}</div>`}${!c.ok && c.url && h`<p><a href="${c.url[0]}" target="_blank" rel="noopener">${c.url[1]}</a></p>`}</div></li>`)}</ul></section>
       <section><h2>Aktualisieren</h2><p class="soft" style="margin-bottom:10px">Der Installer bringt TalosVirtManager auf den neuesten Stand. VMs und Apps laufen dabei weiter.</p><div class="cmd"><pre class="out">${INSTALL}</pre><button class="btn" data-copy="${INSTALL}">Kopieren</button></div></section>
       <section><h2>Konto</h2><div class="row">${btn('password', 'Passwort ändern')}</div></section>
       <p class="soft small">Kubernetes ${S.version}</p>`,
@@ -176,13 +177,22 @@ function checks() {
     { title: 'KubeVirt', ok: s.kubevirt, need: true, good: 'VMs können laufen.', text: 'Wird für virtuelle Maschinen gebraucht. Der Installer richtet es ein.', cmd: INSTALL },
     { title: 'CDI', ok: s.cdi, need: true, good: 'Abbilder werden automatisch geladen.', text: 'Lädt Betriebssystem-Abbilder für VMs. Der Installer richtet es ein.', cmd: INSTALL },
     { title: 'Hardware-Virtualisierung', ok: s.kvm, need: s.kubevirt, good: `Verfügbar auf ${S.nodes.filter(n => n.kvm).length} von ${S.nodes.length} Nodes.`, text: 'Kein Node meldet KVM. Schalte im BIOS Intel VT-x oder AMD-V ein. Läuft Talos selbst als VM, muss dort verschachtelte Virtualisierung aktiv sein.' },
-    { title: 'Speicherklasse', ok: s.storage, need: true, good: s.defaultClass ? 'Vorhanden, mit Standard.' : 'Vorhanden, aber keine ist als Standard gesetzt. Wähle sie beim Anlegen aus.', text: 'Ohne Speicherklasse gibt es keine Festplatten für VMs und keine Volumes. Für den Umzug laufender VMs muss sie Zugriff von mehreren Nodes erlauben.', url: ['https://docs.siderolabs.com/', 'Speicher in der Talos-Dokumentation'] },
+    { title: 'Speicherklasse', ok: s.storage, need: true, good: s.defaultClass ? 'Vorhanden, mit Standard.' : 'Vorhanden, aber keine ist als Standard gesetzt. Wähle sie beim Anlegen aus.', text: 'Ohne Speicher gibt es keine Festplatten für VMs. Der Installer richtet Longhorn ein.', cmd: INSTALL },
     { title: 'Talos-API', ok: s.talosReady, need: true, good: 'Neustart, Upgrade und Konfiguration der Nodes sind möglich.', text: s.talosApi ? 'Freigeschaltet, der Zugang wird gerade angelegt. Das dauert ein bis zwei Minuten.' : 'Muss auf den Steuerungs-Nodes freigeschaltet werden. Der Installer macht das, wenn talosctl auf deinem Rechner eingerichtet ist. Von Hand geht es so:', cmd: s.talosApi ? null : `talosctl -n ${S.nodes.filter(n => n.controlPlane).map(n => n.ip).join(',') || 'STEUERUNGS-NODE'} patch machineconfig -p '{"machine":{"features":{"kubernetesTalosAPIAccess":{"enabled":true,"allowedRoles":["os:admin"],"allowedKubernetesNamespaces":["talos-virt-manager"]}}}}'` },
     { title: 'Zwischenablage in der Konsole', ok: s.sidecar, good: 'Lässt sich je VM einschalten.', text: 'Text zwischen dir und VMs mit grafischer Oberfläche kopieren. Der Installer schaltet dafür die KubeVirt-Funktion „Sidecar“ ein. Wer VMs anlegen darf, kann damit auch eigene Hilfsprogramme neben einer VM starten.', cmd: INSTALL },
-    { title: 'Snapshots', ok: s.snapshots && s.snapshotClass, good: 'VMs lassen sich sichern und zurücksetzen.', text: 'Braucht einen Speicheranbieter mit CSI-Snapshots und eine VolumeSnapshotClass, zum Beispiel Longhorn.' },
-    { title: 'Messwerte', ok: s.metrics, good: 'Auslastung der Nodes wird gemessen.', text: 'Ohne metrics-server zeigt die Oberfläche statt der Auslastung die reservierten Mengen.', url: ['https://github.com/kubernetes-sigs/metrics-server', 'metrics-server auf GitHub'] },
+    ...(R?.nodes?.length ? [{ title: 'Nodes vorbereitet', need: true, ok: R.nodes.every(n => !n.config && !n.restart && !n.error), good: 'Alle Nodes haben, was Speicher und Messwerte brauchen.', busy: R.rollout?.state === 'running', text: prepText(), html: prepButtons() }] : []),
+    { title: 'Snapshots', ok: s.snapshots && s.snapshotClass, good: 'VMs lassen sich sichern und zurücksetzen.', text: 'Braucht einen Speicher, der Snapshots kann. Mit Longhorn aus dem Installer ist das dabei.' },
+    { title: 'Messwerte', ok: s.metrics, good: 'Auslastung der Nodes wird gemessen.', text: 'Ohne metrics-server zeigt die Oberfläche statt der Auslastung die reservierten Mengen. Der Installer richtet ihn ein.', cmd: INSTALL },
   ];
 }
+function prepText() {
+  const r = R.rollout, a = R.nodes.filter(n => n.config || n.restart), b = a.filter(n => n.restart).length, e = R.nodes.find(n => n.error);
+  if (r?.state === 'running') return `Läuft. Noch ${a.length} von ${R.nodes.length} Nodes.`;
+  if (r?.state === 'failed') return `Angehalten. ${r.message}`;
+  if (!a.length && e) return `${e.name}: ${e.error}`;
+  return `${a.length} von ${R.nodes.length} Nodes ${a.length === 1 ? 'fehlt' : 'fehlen'} noch Einstellungen für Speicher oder Messwerte${b ? `. ${b === 1 ? 'Einer startet' : `${b} starten`} dabei einmal neu, nacheinander` : ', ohne Neustart'}.`;
+}
+const prepButtons = () => R.rollout?.state === 'running' ? btn('stopPrepare', 'Anhalten') : btn('prepare', R.rollout ? 'Erneut versuchen' : 'Nodes vorbereiten', { cls: 'main' });
 const meter = (m, t) => { const v = Math.min(100, m.used / m.total * 100 || 0); return h`<div class="meter ${v > 90 ? 'hot' : ''}"><span class="small">${t}</span><i style="--v:${v}%"></i></div>`; };
 function reach(s) {
   const ip = S.nodes.find(n => n.ready)?.ip || 'NODE-IP';
@@ -261,7 +271,11 @@ async function load() {
   }
   if (solo) { document.title = `${solo[2]} – Konsole`; if (!soloOpen) { soloOpen = true; C.openConsole({ ns: solo[1], name: solo[2] }, solo[3], true); } return C.sync(); }
   // Sobald eine Aktion beginnt oder endet, sofort neu lesen.
-  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); dKey = key; draw();
+  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); dKey = key; loadPrepare(); draw();
+}
+async function loadPrepare() {
+  if (!S?.setup.talosReady || Date.now() - rAt < (R?.rollout?.state === 'running' || location.hash === '#einrichtung' ? 8000 : 60_000)) return;
+  rAt = Date.now(); try { R = await api('GET', '/prepare'); draw(); } catch { /* nächster Versuch folgt */ }
 }
 async function loadDrives(force) {
   const due = S?.jobs.some(j => /^Platte/.test(j.title) && j.status === 'running') ? 5000 : location.hash === '#speicher' ? 10_000 : 60_000;
@@ -297,7 +311,8 @@ const ACT = {
   tiles: () => layout(true), rows: () => layout(false), show: (v, id) => openPanel(id),
   newVm: F.newVm, newApp: F.newApp, newVolume: F.newVolume, newService: F.newService, newIngress: F.newIngress, password: F.changePassword,
   logout: async () => { await api('POST', '/logout', {}); login(); },
-  job: (_, id) => showText('Verlauf', () => S.jobs.find(j => j.id === id)?.log),
+  job: (_, id) => showText('Verlauf', async () => (await api('GET', `/jobs/${id}`)).text),
+  prepare: () => confirm('Nodes vorbereiten?', 'Die App richtet einen Node nach dem anderen ein. Fehlen Systemerweiterungen, wird der Node geräumt, aktualisiert und einmal neu gestartet. VMs ziehen um, wenn ihr Speicher das erlaubt, sonst werden sie kurz beendet. Geht etwas schief, hält die App an.', 'Vorbereiten', () => act('POST', '/prepare', {}, 'Vorbereitung gestartet')), stopPrepare: () => act('DELETE', '/prepare', null, 'Vorbereitung angehalten'),
   start: v => vmAct(v, 'start', `${v.name} startet`), pause: v => vmAct(v, 'pause', `${v.name} pausiert`), unpause: v => vmAct(v, 'unpause', `${v.name} läuft weiter`), migrate: v => vmAct(v, 'migrate', `${v.name} zieht um`), screen: v => C.openConsole(v), textcon: v => C.openConsole(v, 'console'),
   stop: v => confirm(`${v.name} herunterfahren?`, 'Das Betriebssystem wird sauber beendet. Nach drei Minuten ohne Reaktion wird die VM ausgeschaltet.', 'Herunterfahren', () => vmAct(v, 'stop', `${v.name} fährt herunter`)),
   kill: v => confirm(`${v.name} sofort ausschalten?`, 'Das wirkt wie ein gezogener Netzstecker. Ungespeicherte Daten gehen verloren.', 'Sofort ausschalten', () => vmAct(v, 'stop', `${v.name} ausgeschaltet`, { force: true })),

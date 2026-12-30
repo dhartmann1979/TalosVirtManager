@@ -60,7 +60,7 @@ async function find(name) {
 function protectEtcd(n, s) {
   if (!n.controlPlane) return;
   const others = s.nodes.filter(x => x.controlPlane && x.name !== n.name);
-  const bad = others.find(x => !x.ready || jobs.some(j => j.node === x.name && j.status === 'running' && ['Neustart', 'Herunterfahren', 'Talos-Upgrade'].includes(j.title)));
+  const bad = others.find(x => !x.ready || jobs.some(j => j.node === x.name && j.status === 'running' && j.down));
   if (bad) throw conflict(`${bad.name} ist gerade nicht verfügbar. Es darf immer nur ein Steuerungs-Node gleichzeitig ausfallen.`);
 }
 async function awaitBoot(name, boot, log) {
@@ -78,9 +78,9 @@ export async function power(name, action, opts = {}) {
   if (!talos.available()) throw conflict('Der Zugriff auf die Talos-API ist noch nicht freigeschaltet. Die Anleitung steht unter „Einrichtung“.');
   if (!n.ready && !opts.force) throw conflict('Der Node ist nicht bereit.');
   protectEtcd(n, s);
-  const args = action === 'upgrade' ? talos.upgradeArgs(n.talos, opts) : null;
+  const args = action === 'upgrade' ? opts.args || talos.upgradeArgs(n.talos, opts) : null;
   const single = s.nodes.length === 1;
-  return start(name, { reboot: 'Neustart', shutdown: 'Herunterfahren', upgrade: 'Talos-Upgrade' }[action], async log => {
+  return start(name, { reboot: 'Neustart', shutdown: 'Herunterfahren', upgrade: opts.title || 'Talos-Upgrade' }[action], async log => {
     if (!single && opts.drain !== false) {
       // Merker am Node: Freigabe klappt auch dann, wenn diese App selbst mit neu startet.
       if (!n.cordoned) await cordon(name, true, { [RELEASE]: n.boot });
@@ -90,8 +90,11 @@ export async function power(name, action, opts = {}) {
     if (action === 'shutdown') { await talos.shutdown(n.ip); return log('Herunterfahren ausgelöst.'); }
     if (action === 'upgrade') { log('Upgrade startet.'); await talos.upgrade(n.ip, args, log); }
     await awaitBoot(name, n.boot, log);
-  });
+  }, opts.after, { down: true });
 }
+
+/** Für Anfragen aus der Oberfläche: nur bekannte Felder weitergeben. */
+export const powerFrom = (name, action, b) => power(name, action, { version: b.version, image: b.image, drain: b.drain, force: b.force === true });
 
 /** Regelmäßig: neu gestartete Nodes freigeben und den Talos-Zugang anlegen, sobald er erlaubt ist. */
 export async function reconcile() {
