@@ -1,0 +1,148 @@
+// Alle schreibenden Aktionen und Detailabfragen der Oberfläche.
+import { stringify } from 'yaml';
+import { get, post, put, merge, del, kube, url, virtSub, KubeError, ownNamespace } from './k8s.js';
+import { state } from './state.js';
+import * as m from './manifests.js';
+import * as talos from './talos.js';
+import * as jobs from './jobs.js';
+import { changePassword } from './auth.js';
+
+const { InputError } = m;
+const APP = ['deployment', 'statefulset', 'daemonset'];
+const kindOf = (k, allowed) => { if (!allowed.includes(k)) throw new InputError('Unbekannte Art.'); return k; };
+const strategic = (path, body) => kube('PATCH', path, body, { type: 'application/strategic-merge-patch+json' });
+
+async function ensureNamespace(ns) {
+  await post(url('namespace'), { apiVersion: 'v1', kind: 'Namespace', metadata: { name: m.name(ns, 'Bereich'), labels: m.MANAGED } })
+    .catch(e => { if (e.status !== 409) throw e; });
+}
+const nodeIp = async name => {
+  const n = (await state()).nodes.find(x => x.name === name);
+  if (!n?.ip) throw new KubeError(404, 'Node nicht gefunden.');
+  return n.ip;
+};
+function protect(ns) { if (ns === ownNamespace) throw new InputError('TalosVirtManager kann sich nicht selbst ändern. Nutze dafür den Installer.'); }
+
+/** Schlüssel: „METHODE Muster“. Platzhalter kommen dekodiert in p an, der Body in b, die Query in q. */
+export const routes = {
+  'GET /state': async () => ({ ...(await state()), jobs: jobs.jobs, setup: { ...(await state()).setup, talosReady: talos.available() } }),
+  'GET /images': async () => Object.entries(m.IMAGES).map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min })),
+  'POST /password': async (p, b) => { await changePassword(b.old, b.next); return { relogin: true }; },
+  'GET /yaml/:kind/:ns/:name': async p => {
+    const o = await get(url(kindOf(p.kind, [...APP, 'vm', 'volume', 'service', 'ingress', 'node', 'pod']), p.ns === '-' ? null : p.ns, p.name));
+    delete o.metadata.managedFields;
+    delete o.metadata.annotations?.['kubectl.kubernetes.io/last-applied-configuration'];
+    return { yaml: stringify(o) };
+  },
+
+  // Virtuelle Maschinen
+  'POST /vms': async (p, b) => {
+    const { vm, secret } = m.vm(b);
+    await ensureNamespace(b.ns);
+    if (secret) await post(url('secret', b.ns), secret);
+    try {
+      const made = await post(url('vm', b.ns), vm);
+      if (secret) await merge(url('secret', b.ns, secret.metadata.name), { metadata: { ownerReferences: [{ apiVersion: 'kubevirt.io/v1', kind: 'VirtualMachine', name: made.metadata.name, uid: made.metadata.uid }] } });
+    } catch (e) {
+      if (secret) await get(url('vm', b.ns, vm.metadata.name)).catch(() => del(url('secret', b.ns, secret.metadata.name)).catch(() => {}));
+      throw e;
+    }
+    return {};
+  },
+  'POST /vms/:ns/:name/:action': async (p, b) => {
+    switch (p.action) {
+      case 'start': case 'restart': return put(virtSub('virtualmachines', p.ns, p.name, p.action));
+      case 'stop': return put(virtSub('virtualmachines', p.ns, p.name, 'stop'), b.force ? { gracePeriod: 0 } : {});
+      case 'pause': case 'unpause': return put(virtSub('virtualmachineinstances', p.ns, p.name, p.action));
+      case 'migrate': return post(url('migration', p.ns), { apiVersion: 'kubevirt.io/v1', kind: 'VirtualMachineInstanceMigration', metadata: { generateName: `${p.name}-`, namespace: p.ns }, spec: { vmiName: p.name } });
+      case 'resize': {
+        const cores = m.int(b.cores, 1, 128, 'CPU-Kerne'), mem = m.int(b.memory, 1, 2048, 'Arbeitsspeicher');
+        return merge(url('vm', p.ns, p.name), { spec: { template: { spec: { domain: { cpu: { cores, sockets: 1, threads: 1 }, memory: { guest: `${mem}Gi` } } } } } });
+      }
+      case 'snapshot': return post(url('snapshot', p.ns), {
+        apiVersion: 'snapshot.kubevirt.io/v1beta1', kind: 'VirtualMachineSnapshot', metadata: { name: m.name(b.snapshot), namespace: p.ns, labels: m.MANAGED },
+        spec: { source: { apiGroup: 'kubevirt.io', kind: 'VirtualMachine', name: p.name } },
+      });
+      case 'restore': {
+        const vm = (await state()).vms.find(v => v.ns === p.ns && v.name === p.name);
+        if (vm?.status !== 'Stopped') throw new KubeError(409, 'Zum Zurücksetzen muss die VM ausgeschaltet sein.');
+        return post(url('restore', p.ns), {
+          apiVersion: 'snapshot.kubevirt.io/v1beta1', kind: 'VirtualMachineRestore', metadata: { generateName: `${p.name}-`, namespace: p.ns, labels: m.MANAGED },
+          spec: { target: { apiGroup: 'kubevirt.io', kind: 'VirtualMachine', name: p.name }, virtualMachineSnapshotName: m.name(b.snapshot) },
+        });
+      }
+    }
+    throw new KubeError(404, 'Unbekannte Aktion.');
+  },
+  'DELETE /snapshots/:ns/:name': p => del(url('snapshot', p.ns, p.name)),
+  'DELETE /vms/:ns/:name': async (p, b, q) => {
+    if (q.get('keepDisks') !== '1') return del(url('vm', p.ns, p.name), { propagationPolicy: 'Background' });
+    // Festplatten gehören der VM und würden mitgelöscht. Orphan löst die Bindung, geht aber nur ohne laufende Instanz.
+    const running = await get(url('vmi', p.ns, p.name)).then(() => true, e => { if (e.status === 404) return false; throw e; });
+    if (running) throw new KubeError(409, 'Schalte die VM zuerst aus, wenn du die Festplatten behalten willst.');
+    return del(url('vm', p.ns, p.name), { propagationPolicy: 'Orphan' });
+  },
+
+  // Container und Apps
+  'POST /apps': async (p, b) => {
+    const objects = m.app(b), made = [];
+    protect(b.ns); await ensureNamespace(b.ns);
+    try { for (const [kind, o] of objects) { await post(url(kind, b.ns), o); made.push(url(kind, b.ns, o.metadata.name)); } } catch (e) {
+      for (const path of made.reverse()) await del(path, { propagationPolicy: 'Background' }).catch(() => {});
+      throw e;
+    }
+    return {};
+  },
+  'POST /apps/:kind/:ns/:name/:action': async (p, b) => {
+    const path = url(kindOf(p.kind, APP), p.ns, p.name); protect(p.ns);
+    switch (p.action) {
+      case 'scale': if (p.kind === 'daemonset') break; return merge(path, { spec: { replicas: m.int(b.replicas, 0, 100, 'Instanzen') } });
+      case 'restart': return strategic(path, { spec: { template: { metadata: { annotations: { 'kubectl.kubernetes.io/restartedAt': new Date().toISOString() } } } } });
+      case 'image': return strategic(path, { spec: { template: { spec: { containers: [{ name: m.name(b.container), image: m.image(b.image) }] } } } });
+    }
+    throw new KubeError(404, 'Unbekannte Aktion.');
+  },
+  'DELETE /apps/:kind/:ns/:name': p => { protect(p.ns); return del(url(kindOf(p.kind, APP), p.ns, p.name), { propagationPolicy: 'Background' }); },
+  'DELETE /pods/:ns/:name': p => { protect(p.ns); return del(url('pod', p.ns, p.name)); },
+  'GET /logs/:ns/:name': async (p, b, q) => ({
+    text: await kube('GET', `${url('pod', p.ns, p.name, 'log')}?tailLines=500${q.get('container') ? `&container=${encodeURIComponent(q.get('container'))}` : ''}${q.get('previous') === '1' ? '&previous=true' : ''}`, undefined, { text: true }),
+  }),
+
+  // Nodes
+  'POST /nodes/:name/:action': async (p, b) => {
+    switch (p.action) {
+      case 'cordon': return jobs.cordon(p.name, true);
+      case 'uncordon': return jobs.cordon(p.name, false);
+      case 'drain': return jobs.startDrain(p.name);
+      case 'reboot': case 'shutdown': case 'upgrade': return jobs.power(p.name, p.action, b);
+      case 'patch': return { text: await talos.patch(await nodeIp(p.name), b.patch, b.dryRun !== false) };
+    }
+    throw new KubeError(404, 'Unbekannte Aktion.');
+  },
+  'GET /nodes/:name/services': async p => talos.services(await nodeIp(p.name)),
+  'GET /nodes/:name/dmesg': async p => ({ text: await talos.dmesg(await nodeIp(p.name)) }),
+  'GET /nodes/:name/config': async p => ({ text: await talos.config(await nodeIp(p.name)) }),
+
+  // Speicher und Netzwerk
+  'POST /volumes': async (p, b) => { const o = m.volume(b); await ensureNamespace(b.ns); return post(url('volume', b.ns), o); },
+  'POST /volumes/:ns/:name/expand': async (p, b) => {
+    const v = (await state()).volumes.find(x => x.ns === p.ns && x.name === p.name), size = m.int(b.size, 1, 65536, 'Größe');
+    if (v && size * 2 ** 30 <= v.size) throw new InputError('Volumes lassen sich nur vergrößern.');
+    return merge(url('volume', p.ns, p.name), { spec: { resources: { requests: { storage: `${size}Gi` } } } });
+  },
+  'DELETE /volumes/:ns/:name': async p => {
+    const v = (await state()).volumes.find(x => x.ns === p.ns && x.name === p.name);
+    if (v?.usedBy.length) throw new KubeError(409, `Das Volume wird noch von ${v.usedBy.join(', ')} verwendet.`);
+    return del(url('volume', p.ns, p.name));
+  },
+  'POST /services': async (p, b) => {
+    const s = await state(), [type, target] = String(b.target || '').split('/');
+    let sel;
+    if (type === 'vm') sel = s.vms.find(v => v.ns === b.ns && v.name === target)?.selector;
+    else if (APP.includes(type)) sel = (await get(url(type, m.name(b.ns, 'Bereich'), target))).spec.selector.matchLabels;
+    return post(url('service', b.ns), m.service(b, sel));
+  },
+  'DELETE /services/:ns/:name': p => { protect(p.ns); return del(url('service', p.ns, p.name)); },
+  'POST /ingresses': (p, b) => { const o = m.ingress(b); return post(url('ingress', b.ns), o); },
+  'DELETE /ingresses/:ns/:name': p => del(url('ingress', p.ns, p.name)),
+};

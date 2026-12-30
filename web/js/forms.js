@@ -1,0 +1,133 @@
+// Formulare zum Anlegen und Ändern.
+import { api } from './api.js';
+import { h, field, check, picks, form, toast, icon, bytes } from './ui.js';
+
+const GB = 2 ** 30;
+let S = () => ({}), reload = () => {};
+export const connect = (state, r) => { S = state; reload = r; };
+export async function act(method, path, body, done) { const r = await api(method, path, body); if (done) toast(done); await reload(); return r; }
+
+const spaces = value => h`${field('Bereich', 'ns', { value, list: 'spaces', autocomplete: 'off' }, 'Ordnet zusammen, was zusammengehört (Namespace). Neue Namen werden angelegt.')}<datalist id="spaces">${S().namespaces.map(n => h`<option value="${n}">`)}</datalist>`;
+const classes = () => field('Speicherklasse', 'storageClass', { value: '', options: [['', `Standard${(c => c ? ` (${c.name})` : '')(S().classes.find(c => c.default))}`], ...S().classes.map(c => [c.name, c.name])] });
+const shared = hint => check('Auf mehreren Nodes gleichzeitig nutzbar', 'shared', false, hint);
+const noStorage = () => S().setup.storage ? '' : h`<p class="note bad">Es gibt noch keine Speicherklasse im Cluster. Ohne sie bleibt der Speicher auf „Wartet“. Mehr dazu unter „Einrichtung“.</p>`;
+const nameField = ph => field('Name', 'name', { placeholder: ph, autocomplete: 'off', autofocus: true, maxlength: 50 }, 'Kleinbuchstaben, Ziffern und Bindestriche');
+
+const SIZES = { klein: [1, 2], mittel: [2, 4], gross: [4, 8], eigen: null };
+export async function newVm() {
+  const images = await api('GET', '/images');
+  form({
+    title: 'Neue VM', submit: 'VM anlegen',
+    body: h`${noStorage()}
+      <div class="grid">${nameField('web01')}${spaces('vms')}</div>
+      <fieldset><legend>Betriebssystem</legend>${picks('image', [...images.map(i => [i.id, i.label, 'Sofort startklar']), ['windows', 'Windows', 'Von ISO installieren'], ['iso', 'Andere ISO', 'Selbst installieren'], ['url', 'Eigenes Abbild', 'qcow2, img oder raw']], images[0].id)}
+        <div data-for="url">${field('Adresse der Datei', 'url', { type: 'url', placeholder: 'https://…' }, 'Der Cluster lädt die Datei von dort herunter.')}</div></fieldset>
+      <fieldset><legend>Größe</legend>${picks('size', [['klein', 'Klein', '1 Kern, 2 GB'], ['mittel', 'Mittel', '2 Kerne, 4 GB'], ['gross', 'Groß', '4 Kerne, 8 GB'], ['eigen', 'Eigene', 'Selbst festlegen']], 'mittel')}
+        <div class="grid"><div data-for="own">${field('CPU-Kerne', 'cores', { type: 'number', min: 1, max: 128, value: 2 })}</div><div data-for="own">${field('Arbeitsspeicher in GB', 'memory', { type: 'number', min: 1, max: 2048, value: 4 })}</div>${field('Festplatte in GB', 'disk', { type: 'number', min: 1, value: 20 })}</div></fieldset>
+      <fieldset data-for="login"><legend>Zugang</legend><div class="grid">${field('Benutzername', 'user', { autocomplete: 'off' })}${field('Passwort', 'password', { type: 'password', autocomplete: 'new-password' }, 'Oder unten einen SSH-Schlüssel angeben')}</div>${field('Öffentlicher SSH-Schlüssel', 'sshKeys', { rows: 2, placeholder: 'ssh-ed25519 AAAA…' })}</fieldset>
+      <details><summary>Weitere Einstellungen</summary><div>${classes()}${shared('Nötig, damit die VM im laufenden Betrieb auf einen anderen Node umziehen kann. Die Speicherklasse muss das unterstützen.')}<div data-for="iso">${field('Größe der ISO-Datei in GB', 'isoSize', { type: 'number', min: 1, max: 64, value: 8 })}</div>${check('Nach dem Anlegen starten', 'start', true)}</div></details>`,
+    onOpen(f) {
+      const sync = e => {
+        const img = f.elements.image.value, preset = images.find(i => i.id === img), iso = img === 'iso' || img === 'windows';
+        const vis = { url: !preset, iso, login: !iso, own: f.elements.size.value === 'eigen' };
+        f.querySelectorAll('[data-for]').forEach(el => { el.hidden = !vis[el.dataset.for]; });
+        if (SIZES[f.elements.size.value]) [f.elements.cores.value, f.elements.memory.value] = SIZES[f.elements.size.value];
+        if (!e || e.target.name === 'image') {
+          f.elements.user.value = preset?.user || 'admin';
+          if (img === 'windows') { f.elements.disk.value = 64; if (f.elements.size.value !== 'eigen') f.elements.size.value = 'gross'; [f.elements.cores.value, f.elements.memory.value] = SIZES.gross; }
+        }
+      };
+      f.addEventListener('change', sync); sync();
+    },
+    async onSubmit(v) {
+      const iso = v.image === 'iso' || v.image === 'windows';
+      await act('POST', '/vms', { ...v, source: iso ? 'iso' : v.image === 'url' ? 'url' : 'image', windows: v.image === 'windows' }, `VM ${v.name} wird angelegt`);
+    },
+  });
+}
+export const resizeVm = v => form({
+  title: `Größe von ${v.name}`, submit: 'Größe speichern',
+  body: h`<div class="grid">${field('CPU-Kerne', 'cores', { type: 'number', min: 1, max: 128, value: v.cores })}${field('Arbeitsspeicher in GB', 'memory', { type: 'number', min: 1, value: Math.max(1, Math.round(v.memory / GB)) })}</div>${v.status !== 'Stopped' && h`<p class="note">Die VM läuft. Die neue Größe gilt nach dem nächsten Neustart.</p>`}`,
+  onSubmit: b => act('POST', `/vms/${v.ns}/${v.name}/resize`, b, 'Größe gespeichert'),
+});
+export const snapshotVm = v => form({
+  title: `Snapshot von ${v.name}`, submit: 'Snapshot anlegen',
+  body: h`${!S().setup.snapshotClass && h`<p class="note bad">Im Cluster ist keine Snapshot-Klasse eingerichtet. Der Speicheranbieter muss Snapshots unterstützen, sonst schlägt das hier fehl.</p>`}${field('Name', 'snapshot', { value: `${v.name.slice(0, 40)}-${new Date().toLocaleString('sv').replace(/\D/g, '').slice(0, 12)}`, autofocus: true })}${v.status !== 'Stopped' && !v.agent && h`<p class="note">In der VM läuft kein Gast-Agent. Der Snapshot entspricht dann dem Zustand nach einem Stromausfall. Für einen sauberen Stand die VM vorher ausschalten.</p>`}`,
+  onSubmit: b => act('POST', `/vms/${v.ns}/${v.name}/snapshot`, b, 'Snapshot wird erstellt'),
+});
+
+export const newApp = () => form({
+  title: 'Neue App', submit: 'App starten',
+  body: h`<div class="grid">${nameField('wiki')}${spaces('apps')}</div>
+    ${field('Container-Image', 'image', { placeholder: 'nginx:1.29', autocomplete: 'off' }, 'Aus Docker Hub oder mit vollständiger Adresse, zum Beispiel ghcr.io/name/app:1.2')}
+    <div class="grid">${field('Instanzen', 'replicas', { type: 'number', min: 0, max: 100, value: 1 })}${field('Arbeitsspeicher in MB', 'memory', { type: 'number', min: 16, value: 128 }, 'Wird für jede Instanz reserviert')}</div>
+    <fieldset><legend>Erreichbarkeit</legend>${picks('expose', [['ClusterIP', 'Nur im Cluster', 'Für andere Apps'], ['NodePort', 'Im Netzwerk', 'Port auf jedem Node'], ['LoadBalancer', 'Eigene Adresse', 'Braucht Load Balancer'], ['none', 'Gar nicht', 'Zum Beispiel für Jobs']], 'ClusterIP')}${field('Port der App', 'port', { type: 'number', min: 1, max: 65535, value: 80 })}</fieldset>
+    <details><summary>Dauerhafter Speicher</summary><div>${noStorage()}<div class="grid">${field('Größe in GB', 'volumeSize', { type: 'number', min: 1 }, 'Leer lassen, wenn die App nichts speichern soll')}${field('Pfad im Container', 'volumePath', { placeholder: '/data' })}${classes()}</div>${shared('Nötig für mehrere Instanzen mit gemeinsamem Speicher.')}</div></details>
+    <details><summary>Umgebungsvariablen</summary><div><div data-env></div><button type="button" class="btn" data-addenv>${icon('plus')}Variable hinzufügen</button></div></details>`,
+  onOpen(f) {
+    const box = f.querySelector('[data-env]'); box.style.cssText = 'display:grid;gap:8px';
+    const add = () => { const d = document.createElement('div'); d.className = 'env'; d.innerHTML = String(h`<input aria-label="Name" placeholder="NAME"><input aria-label="Wert" placeholder="Wert"><button type="button" class="btn icon" aria-label="Entfernen">${icon('x')}</button>`); d.querySelector('button').onclick = () => d.remove(); box.append(d); };
+    f.querySelector('[data-addenv]').onclick = () => { add(); box.lastChild.querySelector('input').focus(); }; add();
+  },
+  onSubmit: (v, f) => act('POST', '/apps', { ...v, port: v.expose === 'none' ? '' : v.port, env: [...f.querySelectorAll('.env')].map(d => ({ name: d.children[0].value.trim(), value: d.children[1].value })) }, `App ${v.name} wird gestartet`),
+});
+export const scaleApp = a => form({ title: `${a.name} skalieren`, submit: 'Anzahl speichern', body: field('Instanzen', 'replicas', { type: 'number', min: 0, max: 100, value: a.want, autofocus: true }, '0 hält die App an, ohne sie zu löschen'), onSubmit: b => act('POST', `/apps/${a.kind}/${a.ns}/${a.name}/scale`, b, 'Anzahl geändert') });
+export const imageApp = a => form({
+  title: `${a.name} aktualisieren`, submit: 'Aktualisieren',
+  body: h`${a.images.length > 1 ? field('Container', 'container', { options: a.images.map(i => [i.container, i.container]) }) : h`<input type="hidden" name="container" value="${a.images[0].container}">`}${field('Neues Image', 'image', { value: a.images[0].image, autofocus: true }, 'Die alte Version läuft weiter, bis die neue bereit ist, sofern die App mehrere gleichzeitig erlaubt.')}`,
+  onOpen: f => { if (a.images.length > 1) f.elements.container.onchange = e => { f.elements.image.value = a.images.find(i => i.container === e.target.value).image; }; },
+  onSubmit: b => act('POST', `/apps/${a.kind}/${a.ns}/${a.name}/image`, b, 'Neue Version wird ausgerollt'),
+});
+
+export const newVolume = () => form({ title: 'Neues Volume', submit: 'Volume anlegen', body: h`${noStorage()}<div class="grid">${nameField('daten')}${spaces('apps')}${field('Größe in GB', 'size', { type: 'number', min: 1, value: 10 })}${classes()}</div>${shared('Die Speicherklasse muss das unterstützen.')}`, onSubmit: b => act('POST', '/volumes', b, `Volume ${b.name} angelegt`) });
+export const growVolume = v => form({ title: `${v.name} vergrößern`, submit: 'Vergrößern', body: field('Neue Größe in GB', 'size', { type: 'number', min: Math.ceil(v.size / GB) + 1, value: Math.ceil(v.size / GB) + 10 }, `Aktuell ${bytes(v.size)}. Verkleinern ist nicht möglich.`), onSubmit: b => act('POST', `/volumes/${v.ns}/${v.name}/expand`, b, 'Volume wird vergrößert') });
+
+export const newService = () => {
+  const s = S(), targets = [...s.vms.map(v => ['vm', v]), ...s.apps.filter(a => !a.system).map(a => [a.kind, a])];
+  form({
+    title: 'Freigabe anlegen', submit: 'Freigabe anlegen',
+    body: h`${field('Ziel', 'to', { options: targets.map(([k, t]) => [`${t.ns}|${k}/${t.name}`, `${t.name} (${k === 'vm' ? 'VM' : 'App'}, ${t.ns})`]) })}${nameField('web01-ssh')}
+      <fieldset><legend>Erreichbarkeit</legend>${picks('type', [['ClusterIP', 'Nur im Cluster', 'Für andere Apps'], ['NodePort', 'Im Netzwerk', 'Port auf jedem Node'], ['LoadBalancer', 'Eigene Adresse', 'Braucht Load Balancer']], 'NodePort')}</fieldset>
+      <div class="grid">${field('Port', 'port', { type: 'number', min: 1, max: 65535, value: 22 })}${field('Port im Ziel', 'targetPort', { type: 'number', min: 1, max: 65535 }, 'Leer: derselbe Port')}${field('Protokoll', 'protocol', { options: [['TCP', 'TCP'], ['UDP', 'UDP']] })}</div>`,
+    onSubmit: b => { if (!b.to) throw new Error('Es gibt noch keine VM oder App als Ziel.'); const [ns, target] = b.to.split('|'); return act('POST', '/services', { ...b, ns, target }, 'Freigabe angelegt'); },
+  });
+};
+export const newIngress = () => {
+  const s = S(), svc = s.services.filter(x => !x.system);
+  form({
+    title: 'Webadresse anlegen', submit: 'Webadresse anlegen',
+    body: h`${!s.ingressClasses.length && h`<p class="note bad">Im Cluster läuft kein Ingress-Controller. Die Adresse funktioniert erst, wenn einer installiert ist, zum Beispiel Traefik.</p>`}
+      ${field('Adresse', 'host', { placeholder: 'wiki.example.com', autofocus: true, autocomplete: 'off' }, 'Der DNS-Eintrag muss auf den Ingress-Controller zeigen.')}
+      ${field('Führt zu', 'to', { options: svc.flatMap(x => x.ports.map(p => [`${x.ns}|${x.name}|${p.port}`, `${x.name}, Port ${p.port} (${x.ns})`])) })}
+      <div class="grid">${field('Ingress-Klasse', 'ingressClass', { options: [['', 'Standard'], ...s.ingressClasses.map(c => [c, c])] })}${field('TLS-Secret', 'tlsSecret', { autocomplete: 'off' }, 'Optional, für HTTPS')}</div>`,
+    onSubmit: b => { if (!b.to) throw new Error('Lege zuerst eine Freigabe an, zu der die Adresse führen soll.'); const [ns, service, port] = b.to.split('|'); return act('POST', '/ingresses', { ...b, ns, service, port, name: b.host.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) }, 'Webadresse angelegt'); },
+  });
+};
+
+export const upgradeNode = n => {
+  const old = /^v1\.(\d+)/.exec(n.talos || ''), legacy = old && Number(old[1]) < 14;
+  form({
+    title: `Talos auf ${n.name} aktualisieren`, submit: 'Upgrade starten',
+    body: h`<p>Der Node wird geräumt, aktualisiert und neu gestartet. VMs ziehen um, wenn ihr Speicher das erlaubt. Alle anderen werden heruntergefahren.</p>
+      ${field('Zielversion', 'version', { placeholder: '1.15.0', autofocus: true }, `Installiert ist ${n.talos || 'unbekannt'}. Höchstens eine Nebenversion auf einmal.`)}
+      ${legacy ? field('Installer-Image', 'image', { placeholder: 'factory.talos.dev/metal-installer/…:v1.14.9' }, 'Vor Version 1.14 nötig. Es muss deine Systemerweiterungen enthalten.') : h`<p class="soft small">Schematic und Systemerweiterungen des Nodes bleiben erhalten.</p>`}`,
+    onSubmit: b => act('POST', `/nodes/${n.name}/upgrade`, b, 'Upgrade gestartet'),
+  });
+};
+export const patchNode = n => form({
+  title: `Konfiguration von ${n.name} ändern`, submit: 'Änderung prüfen', wide: true,
+  body: h`<p>Gib nur die Felder an, die sich ändern sollen. Zuerst wird geprüft, übernommen wird erst nach deiner Bestätigung.</p>${field('Änderung als YAML', 'patch', { rows: 10, class: 'code', spellcheck: 'false', autofocus: true, placeholder: 'machine:\n  sysctls:\n    vm.nr_hugepages: "1024"' })}<pre class="out" hidden></pre>`,
+  async onSubmit(v, f) {
+    const out = f.querySelector('.out'), btn = f.querySelector('.foot .btn:last-child');
+    if (f.dataset.checked === v.patch) { await act('POST', `/nodes/${n.name}/patch`, { patch: v.patch, dryRun: false }, 'Konfiguration übernommen'); return true; }
+    out.textContent = (await api('POST', `/nodes/${n.name}/patch`, { patch: v.patch, dryRun: true })).text; out.hidden = false;
+    f.dataset.checked = v.patch; btn.textContent = 'Änderung übernehmen';
+    f.elements.patch.oninput = () => { delete f.dataset.checked; btn.textContent = 'Änderung prüfen'; };
+    return false;
+  },
+});
+export const changePassword = () => form({
+  title: 'Passwort ändern', submit: 'Passwort ändern',
+  body: h`${field('Aktuelles Passwort', 'old', { type: 'password', autocomplete: 'current-password' })}${field('Neues Passwort', 'next', { type: 'password', autocomplete: 'new-password' }, 'Mindestens 12 Zeichen')}${field('Neues Passwort wiederholen', 'again', { type: 'password', autocomplete: 'new-password' })}`,
+  onSubmit: v => { if (v.next !== v.again) throw new Error('Die neuen Passwörter stimmen nicht überein.'); return act('POST', '/password', { old: v.old, next: v.next }, 'Passwort geändert, bitte neu anmelden'); },
+});

@@ -1,0 +1,84 @@
+// Bausteine: sicheres HTML, Dialoge, Meldungen, Formate.
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
+const part = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(part).join('') : v === false || v === null || v === undefined ? '' : esc(v);
+/** Vorlage, die jeden eingesetzten Wert maskiert. Nur Ergebnisse von h selbst bleiben HTML. */
+export const h = (s, ...v) => new Raw(s.reduce((a, t, i) => a + part(v[i - 1]) + t));
+export const $ = id => document.getElementById(id);
+export const put = (el, x) => { el.innerHTML = part(x); };
+
+const P = {
+  home: '<rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="8" height="6"/><rect x="15" y="14" width="6" height="6"/>',
+  vm: '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/>', app: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
+  node: '<rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><path d="M7 7.5h.01M7 16.5h.01"/>',
+  disk: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  net: '<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12M5 16.5V12h14v4.5"/>',
+  setup: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  out: '<path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>', stop: '<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>', again: '<path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/>', pause: '<path d="M8 5v14M16 5v14"/>',
+};
+export const icon = n => new Raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`);
+
+const nf = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
+export const num = n => nf.format(n);
+export function bytes(b) { const g = b / 2 ** 30; return g >= 1000 ? `${num(g / 1024)} TB` : g >= 1 || !b ? `${num(g)} GB` : `${num(Math.round(b / 2 ** 20))} MB`; }
+export function ago(t) {
+  const s = (Date.now() - new Date(t)) / 1000, r = new Intl.RelativeTimeFormat('de', { numeric: 'auto' });
+  return !(s >= 0 || s < 0) ? '' : s < 60 ? 'gerade eben' : s < 3600 ? r.format(-Math.round(s / 60), 'minute') : s < 86400 ? r.format(-Math.round(s / 3600), 'hour') : r.format(-Math.round(s / 86400), 'day');
+}
+export const status = ([cls, text]) => h`<span class="status ${cls}">${text}</span>`;
+
+export function toast(text, bad) {
+  const t = document.createElement('div'); t.className = `toast${bad ? ' bad' : ''}`; t.textContent = text;
+  // Meldungen müssen auch über offenen Dialogen liegen.
+  const box = $('toasts'); box.append(t);
+  if (box.showPopover) { box.popover = 'manual'; if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); }
+  setTimeout(() => t.remove(), bad ? 9000 : 4000);
+}
+
+for (const id of ['form', 'panel']) $(id).addEventListener('click', e => { if (e.target === $(id) && (id === 'panel' || !$(id).querySelector('form.keep'))) $(id).close(); });
+
+export function values(form) {
+  const o = {};
+  for (const el of form.elements) {
+    if (!el.name || el.disabled) continue;
+    if (el.type === 'checkbox') o[el.name] = el.checked; else if (el.type === 'radio') { if (el.checked) o[el.name] = el.value; } else o[el.name] = el.value.trim();
+  }
+  return o;
+}
+/** Dialog mit Formular. onSubmit wirft bei Fehlern, dann bleibt der Dialog mit allen Eingaben offen. */
+export function form({ title, body, submit, danger, wide, onSubmit, onOpen }) {
+  const d = $('form'); d.className = wide ? 'wide' : '';
+  put(d, h`<div class="dh"><div><h2 id="ft">${title}</h2></div><button class="btn icon" data-close aria-label="Schließen">${icon('x')}</button></div>
+    <div class="db"><form class="${submit ? 'keep' : ''}" novalidate>${body}<p class="err" role="alert" hidden></p>
+    <div class="foot"><button type="button" class="btn" data-close>${submit ? 'Abbrechen' : 'Schließen'}</button>${submit && h`<button class="btn ${danger ? 'bad' : 'main'}">${submit}</button>`}</div></form></div>`);
+  d.setAttribute('aria-labelledby', 'ft');
+  const f = d.querySelector('form'), err = f.querySelector('.err'), go = f.querySelector('.foot .btn:last-child');
+  d.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => d.close(); });
+  f.onsubmit = async e => {
+    e.preventDefault(); if (!submit) return;
+    err.hidden = true; go.disabled = true;
+    try { if (await onSubmit(values(f), f) !== false) d.close(); } catch (x) { err.textContent = x.message; err.hidden = false; err.scrollIntoView({ block: 'nearest' }); } finally { go.disabled = false; }
+  };
+  if (!d.open) d.showModal();
+  onOpen?.(f); (f.querySelector('[autofocus]') || f.querySelector('input:not([type=radio]),select,textarea,.foot .btn'))?.focus();
+}
+export const field = (label, name, attrs = {}, hint) => {
+  const { type = 'text', value = '', options, rows, ...rest } = attrs;
+  const a = Object.entries(rest).map(([k, v]) => v === true ? new Raw(` ${k}`) : v === false || v === undefined ? '' : h` ${k}="${v}"`);
+  const control = options ? h`<select name="${name}" id="f-${name}"${a}>${options.map(([v, t]) => h`<option value="${v}"${String(v) === String(value) ? new Raw(' selected') : ''}>${t}</option>`)}</select>`
+    : rows ? h`<textarea name="${name}" id="f-${name}" rows="${rows}"${a}>${value}</textarea>` : h`<input name="${name}" id="f-${name}" type="${type}" value="${value}"${a}>`;
+  return h`<label class="field"><span>${label}</span>${control}${hint && h`<small>${hint}</small>`}</label>`;
+};
+export const check = (label, name, on, hint) => h`<label class="check"><input type="checkbox" name="${name}" id="f-${name}"${on ? new Raw(' checked') : ''}><span>${label}${hint && h`<small>${hint}</small>`}</span></label>`;
+export const picks = (name, items, value) => h`<div class="picks">${items.map(([v, t, s]) => h`<label><input type="radio" name="${name}" value="${v}"${v === value ? new Raw(' checked') : ''}><b>${t}</b><small>${s}</small></label>`)}</div>`;
+
+export const confirm = (title, text, submit, onSubmit, { typed, extra } = {}) => form({
+  title, submit, danger: true, body: h`<p>${text}</p>${extra}${typed && field(h`Zur Sicherheit „${typed}“ eintippen`, 'typed', { autocomplete: 'off', autofocus: true })}`,
+  onSubmit: v => { if (typed && v.typed !== typed) throw new Error('Der Name stimmt nicht überein.'); return onSubmit(v); },
+});
+export async function showText(title, load) {
+  form({ title, wide: true, body: h`<pre class="out" tabindex="0">Wird geladen …</pre>` });
+  const out = $('form').querySelector('.out');
+  try { out.textContent = await load() || 'Keine Ausgabe.'; out.scrollTop = title.startsWith('Protokoll') ? out.scrollHeight : 0; } catch (e) { out.textContent = e.message; }
+}

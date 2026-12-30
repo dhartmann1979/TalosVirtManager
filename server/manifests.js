@@ -1,0 +1,181 @@
+// Baut aus den Formulareingaben Kubernetes-Objekte. Reine Funktionen, daher vollständig testbar.
+export class InputError extends Error { status = 400; }
+const fail = m => { throw new InputError(m); };
+
+const LABEL = /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/;
+export const MANAGED = { 'app.kubernetes.io/managed-by': 'talosvirtmanager' };
+
+export function name(v, what = 'Name') {
+  if (typeof v !== 'string' || !LABEL.test(v)) fail(`${what}: nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 63 Zeichen.`);
+  return v;
+}
+export function int(v, min, max, what) {
+  const n = Number(v);
+  if (v === '' || v === null || v === undefined || !Number.isInteger(n) || n < min || n > max) fail(`${what}: ganze Zahl von ${min} bis ${max} angeben.`);
+  return n;
+}
+function httpUrl(v, what) {
+  let u; try { u = new URL(v); } catch { fail(`${what}: gültige Adresse angeben.`); }
+  if (!/^https?:$/.test(u.protocol)) fail(`${what}: Adresse muss mit http:// oder https:// beginnen.`);
+  return u.href;
+}
+export function image(v) {
+  if (typeof v !== 'string' || !/^[a-zA-Z0-9][\w.\-/:@]{0,400}$/.test(v)) fail('Image: gültigen Namen angeben, zum Beispiel nginx:1.29.');
+  return v;
+}
+const meta = (n, ns, extra) => ({ name: n, namespace: ns, labels: { ...MANAGED, ...extra } });
+const storage = (gi, storageClass, shared) => ({
+  accessModes: [shared ? 'ReadWriteMany' : 'ReadWriteOnce'],
+  resources: { requests: { storage: `${gi}Gi` } },
+  ...(storageClass && { storageClassName: name(storageClass, 'Speicherklasse') }),
+});
+
+export const IMAGES = {
+  ubuntu2404: { label: 'Ubuntu 24.04 LTS', url: 'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img', user: 'ubuntu', min: 10 },
+  debian13: { label: 'Debian 13', url: 'https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2', user: 'debian', min: 10 },
+  alma10: { label: 'AlmaLinux 10', url: 'https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-latest.x86_64.qcow2', user: 'almalinux', min: 10 },
+};
+
+/** Liefert { vm, secret } für eine neue VM. source: image | url | iso */
+export function vm(f) {
+  const n = name(f.name), ns = name(f.ns, 'Bereich');
+  if (n.length > 50) fail('Name: höchstens 50 Zeichen, weil daraus die Festplattennamen entstehen.');
+  const cores = int(f.cores, 1, 128, 'CPU-Kerne'), mem = int(f.memory, 1, 2048, 'Arbeitsspeicher');
+  const windows = f.source === 'iso' && f.windows === true;
+  const preset = IMAGES[f.image];
+  let src, isoUrl;
+  if (f.source === 'image') src = preset?.url || fail('Betriebssystem auswählen.');
+  else if (f.source === 'url') src = httpUrl(f.url, 'Adresse des Abbilds');
+  else if (f.source === 'iso') isoUrl = httpUrl(f.url, 'Adresse der ISO-Datei');
+  else fail('Quelle auswählen.');
+  const disk = int(f.disk, f.source === 'image' ? preset.min : 1, 65536, 'Festplatte');
+
+  const bus = windows ? 'sata' : 'virtio';
+  const disks = [{ name: 'system', bootOrder: 1, disk: { bus } }];
+  const volumes = [{ name: 'system', dataVolume: { name: `${n}-system` } }];
+  const templates = [{
+    metadata: { name: `${n}-system`, labels: { ...MANAGED } },
+    spec: { storage: storage(disk, f.storageClass, f.shared), source: src ? { http: { url: src } } : { blank: {} } },
+  }];
+  if (isoUrl) {
+    disks.push({ name: 'iso', bootOrder: 2, cdrom: { bus: 'sata' } });
+    volumes.push({ name: 'iso', dataVolume: { name: `${n}-iso` } });
+    templates.push({
+      metadata: { name: `${n}-iso`, labels: { ...MANAGED } },
+      spec: { storage: storage(int(f.isoSize ?? 8, 1, 64, 'Größe der ISO-Datei'), f.storageClass, f.shared), source: { http: { url: isoUrl } } },
+    });
+  }
+
+  let secret;
+  if (!isoUrl) {
+    const user = f.user || preset?.user || 'admin';
+    if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(user)) fail('Benutzername: nur Kleinbuchstaben, Ziffern, - und _.');
+    const keys = String(f.sshKeys || '').split('\n').map(s => s.trim()).filter(Boolean);
+    if (keys.some(k => !/^(ssh-|ecdsa-|sk-)\S+ \S+/.test(k))) fail('SSH-Schlüssel: je Zeile einen öffentlichen Schlüssel einfügen, zum Beispiel „ssh-ed25519 AAAA…“.');
+    if (!f.password && !keys.length) fail('Passwort oder SSH-Schlüssel angeben, sonst kommst du nicht in die VM.');
+    const cloud = {
+      hostname: n, user, ssh_pwauth: Boolean(f.password),
+      ...(f.password && { password: String(f.password), chpasswd: { expire: false } }),
+      ...(keys.length && { ssh_authorized_keys: keys }),
+      packages: ['qemu-guest-agent'],
+      runcmd: [['systemctl', 'enable', '--now', 'qemu-guest-agent']],
+    };
+    // JSON ist gültiges YAML. So kann keine Eingabe aus ihrem Feld ausbrechen.
+    secret = { apiVersion: 'v1', kind: 'Secret', metadata: meta(`${n}-cloudinit`, ns), type: 'Opaque', stringData: { userdata: `#cloud-config\n${JSON.stringify(cloud, null, 1)}\n` } };
+    disks.push({ name: 'cloudinit', disk: { bus: 'virtio' } });
+    volumes.push({ name: 'cloudinit', cloudInitNoCloud: { secretRef: { name: `${n}-cloudinit` } } });
+  }
+
+  const domain = {
+    cpu: { cores, sockets: 1, threads: 1 }, memory: { guest: `${mem}Gi` },
+    devices: { disks, interfaces: [{ name: 'default', masquerade: {}, model: windows ? 'e1000e' : 'virtio' }], rng: {} },
+  };
+  if (windows) {
+    domain.machine = { type: 'q35' };
+    domain.features = { acpi: {}, apic: {}, smm: { enabled: true }, hyperv: { relaxed: {}, vapic: {}, spinlocks: { spinlocks: 8191 } } };
+    domain.firmware = { bootloader: { efi: { secureBoot: true } } };
+    domain.clock = { utc: {}, timer: { hpet: { present: false }, pit: { tickPolicy: 'delay' }, rtc: { tickPolicy: 'catchup' }, hyperv: {} } };
+    domain.devices.tpm = {};
+    domain.devices.inputs = [{ name: 'tablet', type: 'tablet', bus: 'usb' }];
+  }
+  return {
+    secret,
+    vm: {
+      apiVersion: 'kubevirt.io/v1', kind: 'VirtualMachine',
+      metadata: { ...meta(n, ns), annotations: { 'talosvirtmanager.io/os': f.source === 'image' ? preset.label : windows ? 'Windows' : 'Eigenes Abbild' } },
+      spec: {
+        runStrategy: f.start === false ? 'Halted' : 'Always',
+        dataVolumeTemplates: templates,
+        template: {
+          metadata: { labels: { 'kubevirt.io/domain': n } },
+          spec: { evictionStrategy: 'LiveMigrateIfPossible', terminationGracePeriodSeconds: 180, domain, networks: [{ name: 'default', pod: {} }], volumes },
+        },
+      },
+    },
+  };
+}
+
+const portName = p => `port-${p}`;
+
+/** Liefert die Objekte einer App in Anlegereihenfolge. */
+export function app(f) {
+  const n = name(f.name), ns = name(f.ns, 'Bereich'), labels = { app: n };
+  const port = f.port ? int(f.port, 1, 65535, 'Port') : undefined;
+  const env = (f.env || []).filter(e => e.name).map(e => {
+    if (!/^[A-Za-z_][\w.-]*$/.test(e.name)) fail(`Umgebungsvariable „${e.name}“: nur Buchstaben, Ziffern, _, . und -.`);
+    return { name: e.name, value: String(e.value ?? '') };
+  });
+  const out = [], vol = f.volumeSize ? int(f.volumeSize, 1, 65536, 'Speicher') : 0;
+  if (vol && !/^\/[^:\0]+$/.test(f.volumePath || '')) fail('Speicherpfad: absoluten Pfad im Container angeben, zum Beispiel /data.');
+  const replicas = int(f.replicas ?? 1, 0, 100, 'Instanzen');
+  if (vol && replicas > 1 && !f.shared) fail('Mit einem Volume für nur einen Node ist nur eine Instanz möglich. Wähle „auf mehreren Nodes nutzbar“ oder eine Instanz.');
+  if (vol) out.push(['volume', volume({ name: `${n}-daten`, ns, size: vol, storageClass: f.storageClass, shared: f.shared })]);
+  out.push(['deployment', {
+    apiVersion: 'apps/v1', kind: 'Deployment', metadata: meta(n, ns, labels),
+    spec: {
+      replicas, selector: { matchLabels: labels },
+      ...(vol && !f.shared && { strategy: { type: 'Recreate' } }),
+      template: {
+        metadata: { labels },
+        spec: {
+          containers: [{
+            name: n, image: image(f.image), env,
+            ...(port && { ports: [{ containerPort: port }] }),
+            resources: { requests: { cpu: '50m', memory: `${int(f.memory ?? 128, 16, 1048576, 'Arbeitsspeicher')}Mi` } },
+            ...(vol && { volumeMounts: [{ name: 'daten', mountPath: f.volumePath }] }),
+          }],
+          ...(vol && { volumes: [{ name: 'daten', persistentVolumeClaim: { claimName: `${n}-daten` } }] }),
+        },
+      },
+    },
+  }]);
+  if (port && f.expose && f.expose !== 'none') out.push(['service', service({ name: n, ns, type: f.expose, port, targetPort: port }, labels)]);
+  return out;
+}
+
+export function volume(f) {
+  return {
+    apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: meta(name(f.name), name(f.ns, 'Bereich')),
+    spec: storage(int(f.size, 1, 65536, 'Größe'), f.storageClass, f.shared),
+  };
+}
+export function service(f, selector) {
+  if (!['ClusterIP', 'NodePort', 'LoadBalancer'].includes(f.type)) fail('Art der Freigabe auswählen.');
+  if (!selector || !Object.keys(selector).length) fail('Ziel auswählen.');
+  const port = int(f.port, 1, 65535, 'Port'), protocol = f.protocol === 'UDP' ? 'UDP' : 'TCP';
+  return {
+    apiVersion: 'v1', kind: 'Service', metadata: meta(name(f.name), name(f.ns, 'Bereich')),
+    spec: { type: f.type, selector, ports: [{ name: portName(port), port, targetPort: int(f.targetPort || port, 1, 65535, 'Zielport'), protocol }] },
+  };
+}
+export function ingress(f) {
+  if (!/^(\*\.)?([a-z0-9]([-a-z0-9]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/.test(f.host || '')) fail('Adresse: vollständigen Namen angeben, zum Beispiel app.example.com.');
+  return {
+    apiVersion: 'networking.k8s.io/v1', kind: 'Ingress', metadata: meta(name(f.name), name(f.ns, 'Bereich')),
+    spec: {
+      ...(f.ingressClass && { ingressClassName: name(f.ingressClass, 'Ingress-Klasse') }),
+      ...(f.tlsSecret && { tls: [{ hosts: [f.host], secretName: name(f.tlsSecret, 'TLS-Secret') }] }),
+      rules: [{ host: f.host, http: { paths: [{ path: '/', pathType: 'Prefix', backend: { service: { name: name(f.service, 'Dienst'), port: { number: int(f.port, 1, 65535, 'Port') } } } }] } }],
+    },
+  };
+}

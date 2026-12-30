@@ -1,0 +1,99 @@
+# TalosVirtManager: vollständiges Manifest.
+# kubectl apply -f https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main/deploy/install.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: talos-virt-manager
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: talosvirtmanager, namespace: talos-virt-manager }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: talosvirtmanager }
+rules:
+  - { apiGroups: [""], resources: [nodes], verbs: [get, list, patch] }
+  - { apiGroups: [""], resources: [namespaces], verbs: [get, list, create] }
+  - { apiGroups: [""], resources: [pods], verbs: [get, list, delete] }
+  - { apiGroups: [""], resources: [pods/log], verbs: [get] }
+  - { apiGroups: [""], resources: [pods/eviction], verbs: [create] }
+  - { apiGroups: [""], resources: [events], verbs: [list] }
+  - { apiGroups: [""], resources: [persistentvolumeclaims, services], verbs: [get, list, create, patch, delete] }
+  # Secrets nur schreiben (cloud-init), nicht lesen.
+  - { apiGroups: [""], resources: [secrets], verbs: [create, patch, delete] }
+  - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [get, list, create, patch, delete] }
+  - { apiGroups: [networking.k8s.io], resources: [ingresses], verbs: [get, list, create, patch, delete] }
+  - { apiGroups: [networking.k8s.io], resources: [ingressclasses], verbs: [list] }
+  - { apiGroups: [storage.k8s.io], resources: [storageclasses], verbs: [list] }
+  - { apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshotclasses], verbs: [list] }
+  - { apiGroups: [metrics.k8s.io], resources: [nodes], verbs: [get, list] }
+  - { apiGroups: [kubevirt.io], resources: [virtualmachines], verbs: [get, list, create, patch, delete] }
+  - { apiGroups: [kubevirt.io], resources: [virtualmachineinstances], verbs: [get, list] }
+  - { apiGroups: [kubevirt.io], resources: [virtualmachineinstancemigrations], verbs: [list, create] }
+  - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachines/start, virtualmachines/stop, virtualmachines/restart, virtualmachineinstances/pause, virtualmachineinstances/unpause], verbs: [update] }
+  - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachineinstances/vnc], verbs: [get] }
+  - { apiGroups: [cdi.kubevirt.io], resources: [datavolumes], verbs: [get, list] }
+  - { apiGroups: [snapshot.kubevirt.io], resources: [virtualmachinesnapshots, virtualmachinerestores], verbs: [get, list, create, delete] }
+  - { apiGroups: [talos.dev], resources: [serviceaccounts], verbs: [list] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: talosvirtmanager }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: talosvirtmanager }
+subjects: [{ kind: ServiceAccount, name: talosvirtmanager, namespace: talos-virt-manager }]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: { name: talosvirtmanager, namespace: talos-virt-manager }
+rules:
+  - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-admin], verbs: [get] }
+  - { apiGroups: [talos.dev], resources: [serviceaccounts], verbs: [create] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: { name: talosvirtmanager, namespace: talos-virt-manager }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: talosvirtmanager }
+subjects: [{ kind: ServiceAccount, name: talosvirtmanager, namespace: talos-virt-manager }]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: talosvirtmanager, namespace: talos-virt-manager }
+spec:
+  type: NodePort
+  selector: { app: talosvirtmanager }
+  ports: [{ name: https, port: 443, targetPort: 8443, nodePort: 30443 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: talosvirtmanager, namespace: talos-virt-manager }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: talosvirtmanager } }
+  template:
+    metadata: { labels: { app: talosvirtmanager } }
+    spec:
+      serviceAccountName: talosvirtmanager
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: talosvirtmanager
+          image: ghcr.io/dhartmann1979/talosvirtmanager:latest
+          imagePullPolicy: Always
+          env:
+            - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }
+            - { name: POD_NAMESPACE, valueFrom: { fieldRef: { fieldPath: metadata.namespace } } }
+          ports: [{ containerPort: 8443 }]
+          readinessProbe: { httpGet: { path: /healthz, port: 8443, scheme: HTTPS }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8443, scheme: HTTPS }, periodSeconds: 20, initialDelaySeconds: 75 }
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: talos, mountPath: /var/run/secrets/talos.dev, readOnly: true }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+        # Legt Talos an, sobald der API-Zugriff freigeschaltet ist. Bis dahin startet die App auch ohne.
+        - { name: talos, secret: { secretName: talosvirtmanager-talos, optional: true, defaultMode: 0440 } }

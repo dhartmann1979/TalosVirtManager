@@ -1,0 +1,133 @@
+// Nachgestellter Cluster für die Vorschau. Alle Namen und Werte sind erfunden.
+const G = 2 ** 30, M = 2 ** 20, now = Date.now(), at = min => new Date(now - min * 60_000).toISOString();
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const fail = m => { throw Object.assign(new Error(m), { status: 400 }); };
+const IMAGES = [{ id: 'ubuntu2404', label: 'Ubuntu 24.04 LTS', user: 'ubuntu', min: 10 }, { id: 'debian13', label: 'Debian 13', user: 'debian', min: 10 }, { id: 'alma10', label: 'AlmaLinux 10', user: 'almalinux', min: 10 }];
+
+const node = (name, ip, controlPlane, cpu, mem) => ({ name, ip, controlPlane, ready: true, cordoned: false, pressure: [], talos: 'v1.14.9', os: 'Talos (v1.14.9)', kubelet: 'v1.36.2', kernel: '6.18.70-talos', arch: 'amd64', cpu: { total: cpu, used: 0 }, mem: { total: mem * G, used: 0 }, measured: true, pods: 0, kvm: true, created: at(90000), blocks: [] });
+const vm = (name, os, cores, mem, disk, nodeName, ip, status = 'Running', extra = {}) => ({ ns: 'vms', name, os, cores, memory: mem * G, status, paused: false, migrating: false, node: status === 'Running' ? nodeName : undefined, home: nodeName, ip: status === 'Running' ? ip : undefined, agent: status === 'Running', migratable: true, restartRequired: false, restoring: false, created: at(40000), disks: [{ name: 'system', claim: `${name}-system`, size: disk * G, phase: 'Succeeded' }], snapshots: [], ...extra });
+const app = (name, ns, image, want, nodes, mem, port, extra = {}) => ({ kind: 'deployment', ns, name, system: false, want, ready: want, created: at(30000), images: [{ container: name, image }], env: [], ports: port ? [port] : [], mem: mem * M, pods: nodes.map((n, i) => pod(name, n, i)), ...extra });
+const pod = (name, n) => ({ name: `${name}-${Math.random().toString(36).slice(2, 7)}`, node: n, phase: 'Running', ready: true, restarts: 0, containers: [name], created: at(500) });
+const vol = (name, ns, size, usedBy, cls = 'longhorn', shared = true) => ({ ns, name, system: false, phase: 'Bound', class: cls, size: size * G, shared, expandable: true, usedBy, created: at(30000) });
+const svc = (name, ns, type, port, nodePort, targets, external = []) => ({ ns, name, system: false, type, ip: `10.96.${port % 250}.${name.length * 7}`, external, ports: [{ port, target: port, node: nodePort, protocol: 'TCP' }], targets, created: at(30000) });
+
+const S = {
+  version: 'v1.36.2', namespaces: ['apps', 'default', 'vms'], ingressClasses: ['traefik'], jobs: [],
+  nodes: [node('talos-01', '192.168.10.11', true, 12, 32), node('talos-02', '192.168.10.12', true, 16, 64), node('talos-03', '192.168.10.13', true, 16, 64)],
+  vms: [
+    vm('fileserver', 'Debian GNU/Linux 13 (trixie)', 4, 16, 400, 'talos-02', '10.244.2.18', 'Running', { snapshots: [{ name: 'fileserver-vor-update', ready: true, created: at(2900) }] }),
+    vm('win-buero', 'Windows Server 2025', 4, 12, 120, 'talos-03', '10.244.3.7', 'Running', { migratable: false, migrateReason: 'Festplatte ist nur von einem Node aus nutzbar.' }),
+    vm('homeassistant', 'Home Assistant OS', 2, 4, 32, 'talos-01', '10.244.1.22'),
+    vm('testlabor', 'Ubuntu 24.04 LTS', 2, 8, 60, 'talos-03', '', 'Stopped', { snapshots: [{ name: 'testlabor-sauber', ready: true, created: at(12000) }] }),
+  ],
+  apps: [
+    app('nextcloud', 'apps', 'nextcloud:32-apache', 2, ['talos-02', 'talos-03'], 2048, 80), app('postgres', 'apps', 'postgres:18', 1, ['talos-02'], 4096, 5432, { kind: 'statefulset', env: [{ name: 'POSTGRES_DB', value: 'nextcloud' }, { name: 'POSTGRES_PASSWORD', value: 'x' }] }),
+    app('vaultwarden', 'apps', 'vaultwarden/server:1.35.2', 1, ['talos-01'], 512, 80), app('grafana', 'apps', 'grafana/grafana:12.4.0', 1, ['talos-03'], 1024, 3000),
+    app('paperless', 'apps', 'ghcr.io/paperless-ngx/paperless-ngx:2.21', 1, ['talos-01'], 2048, 8000, { ready: 0, problem: { reason: 'ImagePullBackOff', message: 'Back-off pulling image "ghcr.io/paperless-ngx/paperless-ngx:2.21": not found' } }),
+    app('coredns', 'kube-system', 'registry.k8s.io/coredns/coredns:v1.14.4', 2, ['talos-01', 'talos-02'], 70, 53, { system: true }), app('longhorn-manager', 'longhorn-system', 'longhornio/longhorn-manager:v1.11.0', 3, ['talos-01', 'talos-02', 'talos-03'], 300, 9500, { system: true, kind: 'daemonset' }),
+  ],
+  volumes: [vol('fileserver-system', 'vms', 400, ['fileserver']), vol('win-buero-system', 'vms', 120, ['win-buero'], 'lokal', false), vol('homeassistant-system', 'vms', 32, ['homeassistant']), vol('testlabor-system', 'vms', 60, ['testlabor']), vol('nextcloud-daten', 'apps', 200, ['nextcloud']), vol('postgres-daten', 'apps', 20, ['postgres']), vol('altes-archiv', 'apps', 50, [])],
+  classes: [{ name: 'longhorn', provisioner: 'driver.longhorn.io', expandable: true, default: true }, { name: 'lokal', provisioner: 'rancher.io/local-path', expandable: false, default: false }],
+  services: [svc('nextcloud', 'apps', 'ClusterIP', 80, undefined, ['nextcloud']), svc('postgres', 'apps', 'ClusterIP', 5432, undefined, ['postgres']), svc('grafana', 'apps', 'NodePort', 3000, 31300, ['grafana']), svc('homeassistant', 'vms', 'LoadBalancer', 8123, 30812, ['homeassistant'], ['192.168.10.50']), svc('win-rdp', 'vms', 'NodePort', 3389, 30389, ['win-buero'])],
+  ingresses: [{ ns: 'apps', name: 'cloud', class: 'traefik', tls: true, address: ['192.168.10.51'], rules: [{ host: 'cloud.example.com', path: '/', service: 'nextcloud', port: 80 }], created: at(20000) }],
+  events: [{ at: at(3), count: 14, reason: 'Failed', message: 'Image "ghcr.io/paperless-ngx/paperless-ngx:2.21" wurde nicht gefunden.', ns: 'apps', kind: 'Pod', name: 'paperless' }, { at: at(47), count: 1, reason: 'Unhealthy', message: 'Readiness probe failed: connection refused', ns: 'apps', kind: 'Pod', name: 'grafana' }],
+  setup: { kubevirt: true, cdi: true, snapshots: true, snapshotClass: true, kvm: true, storage: true, defaultClass: true, metrics: true, talosApi: true, talosReady: true },
+};
+S.volumes.find(v => v.class === 'lokal').expandable = false;
+
+function place() {
+  for (const n of S.nodes) {
+    const b = S.vms.filter(v => v.node === n.name).map(v => ({ type: 'vm', ns: v.ns, name: v.name, mem: v.memory + 0.3 * G }));
+    for (const a of S.apps) if (!a.system) { const c = a.pods.filter(p => p.node === n.name).length; if (c) b.push({ type: 'app', ns: a.ns, name: a.name, mem: a.mem * c }); }
+    b.sort((x, y) => (x.type === 'app') - (y.type === 'app') || y.mem - x.mem); b.push({ type: 'system', ns: '', name: 'System', mem: 2.6 * G });
+    n.blocks = b; n.mem.used = b.reduce((a, x) => a + x.mem, 0) * 0.82; n.cpu.used = Math.min(n.cpu.total, 0.6 + b.length * 0.45);
+  }
+}
+const freest = (except) => S.nodes.filter(n => n.ready && !n.cordoned && n.name !== except).sort((a, b) => a.mem.used / a.mem.total - b.mem.used / b.mem.total)[0]?.name;
+const later = (ms, fn) => setTimeout(() => { fn(); place(); }, ms);
+const boot = v => { v.status = 'Starting'; later(3500, () => { v.status = 'Running'; v.node = freest() || S.nodes[0].name; v.ip = `10.244.${S.nodes.findIndex(n => n.name === v.node) + 1}.${20 + S.vms.indexOf(v)}`; v.agent = true; v.restartRequired = false; }); };
+const halt = v => { v.status = 'Stopping'; v.paused = false; later(2500, () => { v.status = 'Stopped'; v.node = v.ip = undefined; v.agent = false; }); };
+function evacuate(n, log) {
+  n.cordoned = true; log('Node nimmt keine neuen Aufgaben mehr an.');
+  for (const v of S.vms.filter(x => x.node === n.name)) { if (v.migratable) { v.migrating = true; later(2500, () => { v.migrating = false; v.node = freest(n.name); }); } else halt(v); }
+  for (const a of S.apps) for (const p of a.pods) if (p.node === n.name && a.kind !== 'daemonset') p.node = freest(n.name);
+  later(3500, () => log('Alle Aufgaben sind verschoben.'));
+}
+function job(n, title, run) {
+  const j = { id: crypto.randomUUID?.() || String(Math.random()), node: n.name, title, status: 'running', started: new Date().toISOString(), log: '' };
+  S.jobs.unshift(j); run(t => { j.log += `${t}\n`; }, () => { j.status = 'done'; j.ended = new Date().toISOString(); });
+}
+const need = (o, w) => o || fail(`${w} nicht gefunden.`);
+const name = v => /^[a-z0-9]([-a-z0-9]{0,48}[a-z0-9])?$/.test(v || '') ? v : fail('Name: nur Kleinbuchstaben, Ziffern und Bindestriche, höchstens 50 Zeichen.');
+const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.namespaces, v].sort(); return v; };
+const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
+place();
+
+export async function handle(method, url, b) {
+  await wait(120);
+  const [path] = url.split('?'), p = path.slice(1).split('/');
+  if (path === '/state') return S;
+  if (path === '/images') return IMAGES;
+  if (path === '/password') return fail('In der Demo gibt es kein Konto.');
+  if (p[0] === 'yaml') { const o = [...S.vms, ...S.apps, ...S.volumes, ...S.services].find(x => x.ns === p[2] && x.name === p[3]); return { yaml: `# Beispielausgabe der Demo\nkind: ${p[1]}\nmetadata:\n  name: ${o.name}\n  namespace: ${o.ns}\n` }; }
+  if (p[0] === 'logs') return { text: Array.from({ length: 14 }, (_, i) => `${at(14 - i).slice(0, 19)}  INFO  Anfrage ${1040 + i} in ${12 + i * 3 % 40} ms beantwortet`).join('\n') };
+  if (p[0] === 'vms') {
+    if (p.length === 1) {
+      fresh(S.vms, b); ns(b.ns);
+      const os = b.source === 'image' ? IMAGES.find(i => i.id === b.image).label : b.windows ? 'Windows' : 'Eigenes Abbild';
+      if (b.source !== 'image' && !/^https?:\/\/./.test(b.url)) fail('Gültige Adresse angeben.');
+      if (b.source !== 'iso' && !b.password && !b.sshKeys) fail('Passwort oder SSH-Schlüssel angeben, sonst kommst du nicht in die VM.');
+      const v = vm(b.name, os, +b.cores, +b.memory, +b.disk, '', '', 'Provisioning', { ns: b.ns, created: new Date().toISOString(), migratable: b.shared });
+      Object.assign(v.disks[0], { phase: 'ImportInProgress', progress: 0 }); S.vms.push(v); S.volumes.push({ ...vol(v.disks[0].claim, b.ns, +b.disk, [v.name], b.storageClass || 'longhorn', b.shared), created: v.created });
+      const t = setInterval(() => { v.disks[0].progress += 17; if (v.disks[0].progress >= 100) { clearInterval(t); v.disks[0].progress = undefined; v.disks[0].phase = 'Succeeded'; if (b.start) boot(v); else v.status = 'Stopped'; } }, 900);
+      return {};
+    }
+    const v = need(S.vms.find(x => x.ns === p[1] && x.name === p[2]), 'VM');
+    if (method === 'DELETE') { S.vms = S.vms.filter(x => x !== v); if (url.includes('keepDisks')) S.volumes.forEach(x => { x.usedBy = x.usedBy.filter(u => u !== v.name); }); else S.volumes = S.volumes.filter(x => !v.disks.some(d => d.claim === x.name && x.ns === v.ns)); place(); return {}; }
+    ({
+      start: () => boot(v), stop: () => halt(v), restart: () => boot(v), pause: () => { v.paused = true; }, unpause: () => { v.paused = false; },
+      migrate: () => { const to = freest(v.node) || fail('Kein anderer Node ist frei.'); v.migrating = true; later(4000, () => { v.migrating = false; v.node = to; }); },
+      resize: () => { v.cores = +b.cores; v.memory = +b.memory * G; v.restartRequired = v.status === 'Running'; },
+      snapshot: () => { const s = { name: name(b.snapshot), ready: false, created: new Date().toISOString() }; v.snapshots.unshift(s); later(2500, () => { s.ready = true; }); },
+      restore: () => { v.restoring = true; later(3000, () => { v.restoring = false; }); },
+    })[p[3]](); place(); return {};
+  }
+  if (p[0] === 'snapshots') { S.vms.forEach(v => { v.snapshots = v.snapshots.filter(s => s.name !== p[2]); }); return {}; }
+  if (p[0] === 'apps') {
+    if (p.length === 1) {
+      fresh(S.apps, b); if (!b.image) fail('Image: gültigen Namen angeben, zum Beispiel nginx:1.29.'); ns(b.ns);
+      const a = app(b.name, b.ns, b.image, +b.replicas, [], +b.memory, +b.port, { ready: 0, created: new Date().toISOString(), env: b.env.filter(e => e.name) }); S.apps.push(a);
+      if (b.volumeSize) S.volumes.push(vol(`${b.name}-daten`, b.ns, +b.volumeSize, [b.name])); if (b.port && b.expose !== 'none') S.services.push(svc(b.name, b.ns, b.expose, +b.port, 30000 + Math.floor(Math.random() * 2700), [b.name], b.expose === 'LoadBalancer' ? ['192.168.10.52'] : []));
+      later(3000, () => { a.pods = Array.from({ length: a.want }, () => pod(a.name, freest())); a.ready = a.want; }); return {};
+    }
+    const a = need(S.apps.find(x => x.kind === p[1] && x.ns === p[2] && x.name === p[3]), 'App');
+    if (method === 'DELETE') { S.apps = S.apps.filter(x => x !== a); S.volumes.forEach(x => { x.usedBy = x.usedBy.filter(u => u !== a.name); }); S.services.forEach(x => { x.targets = x.targets.filter(u => u !== a.name); }); place(); return {}; }
+    if (p[4] === 'scale') a.want = +b.replicas; if (p[4] === 'image') a.images[0].image = b.image;
+    a.ready = 0; if (p[4] !== 'restart' || !a.problem) { a.problem = undefined; later(2500, () => { a.pods = Array.from({ length: a.want }, () => pod(a.name, freest())); a.ready = a.want; }); }
+    return {};
+  }
+  if (p[0] === 'nodes') {
+    const n = need(S.nodes.find(x => x.name === p[1]), 'Node');
+    if (p[2] === 'services') return ['apid', 'auditd', 'containerd', 'cri', 'dashboard', 'etcd', 'kubelet', 'machined', 'trustd', 'udevd'].map(id => ({ id, state: 'Running', health: 'OK', since: 'vor 9 Tagen', event: 'Health check successful' }));
+    if (p[2] === 'dmesg') return { text: '[talos] booting Talos v1.14.9\n[talos] service[apid](Running): Health check successful\n[talos] service[etcd](Running): Health check successful\n[talos] service[kubelet](Running): Health check successful' };
+    if (p[2] === 'config') return { text: 'version: v1alpha1\nmachine:\n  type: controlplane\n  token: (verborgen)\n  install:\n    disk: /dev/nvme0n1\n  features:\n    kubernetesTalosAPIAccess:\n      enabled: true\ncluster:\n  clusterName: zuhause\n  secret: (verborgen)\n' };
+    if (p[2] === 'patch') return b.patch ? { text: b.dryRun ? `Prüfung ohne Übernahme:\n\n${b.patch.split('\n').map(l => `+ ${l}`).join('\n')}\n\nKein Neustart nötig.` : 'Übernommen.' } : fail('Änderung als YAML eingeben.');
+    if (p[2] === 'cordon' || p[2] === 'uncordon') { n.cordoned = p[2] === 'cordon'; return {}; }
+    if (p[2] === 'upgrade' && !/^v?1\.(14|15)\.\d+$/.test(b.version)) fail('Zielversion im Format 1.15.0 angeben, höchstens eine Nebenversion weiter.');
+    if (S.jobs.some(j => j.status === 'running')) fail('Es darf immer nur ein Steuerungs-Node gleichzeitig ausfallen.');
+    job(n, { drain: 'Räumen', reboot: 'Neustart', shutdown: 'Herunterfahren', upgrade: 'Talos-Upgrade' }[p[2]], (log, done) => {
+      evacuate(n, log); if (p[2] === 'drain') return later(4000, done);
+      later(5000, () => { n.ready = false; log(p[2] === 'upgrade' ? `Talos ${b.version} ist installiert, Neustart.` : 'Neustart ausgelöst.'); });
+      if (p[2] === 'shutdown') return later(5500, done);
+      later(11000, () => { n.ready = true; n.cordoned = false; if (p[2] === 'upgrade') n.talos = `v${b.version.replace(/^v/, '')}`; log('Node ist wieder bereit.'); done(); });
+    });
+    return {};
+  }
+  const store = { volumes: 'volumes', services: 'services', ingresses: 'ingresses' }[p[0]];
+  if (method === 'DELETE') { S[store] = S[store].filter(x => !(x.ns === p[1] && x.name === p[2])); return {}; }
+  if (p[0] === 'volumes' && p[3] === 'expand') { const v = S.volumes.find(x => x.ns === p[1] && x.name === p[2]); if (b.size * G <= v.size) fail('Volumes lassen sich nur vergrößern.'); v.size = b.size * G; return {}; }
+  if (p[0] === 'volumes') { fresh(S.volumes, b); ns(b.ns); S.volumes.push({ ...vol(b.name, b.ns, +b.size, [], b.storageClass || 'longhorn', b.shared), created: new Date().toISOString() }); }
+  if (p[0] === 'services') { fresh(S.services, b); S.services.push({ ...svc(b.name, b.ns, b.type, +b.port, 30000 + Math.floor(Math.random() * 2700), [b.target.split('/')[1]], b.type === 'LoadBalancer' ? ['192.168.10.53'] : []), created: new Date().toISOString() }); }
+  if (p[0] === 'ingresses') { if (!/\..+/.test(b.host)) fail('Adresse: vollständigen Namen angeben, zum Beispiel app.example.com.'); S.ingresses.push({ ns: b.ns, name: b.name, class: 'traefik', tls: Boolean(b.tlsSecret), address: [], rules: [{ host: b.host, path: '/', service: b.service, port: b.port }], created: new Date().toISOString() }); }
+  return {};
+}

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>TalosVirtManager</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="login" hidden></div>
+<div id="shell" hidden>
+  <nav id="nav" aria-label="Hauptmenü"></nav>
+  <div id="page">
+    <header id="head">
+      <h1 id="title"></h1>
+      <input id="search" type="search" placeholder="Suchen" aria-label="Auf dieser Seite suchen" autocomplete="off">
+      <div id="tools"></div>
+    </header>
+    <main id="main" tabindex="-1"></main>
+  </div>
+</div>
+<dialog id="panel" aria-label="Details"></dialog>
+<dialog id="form"></dialog>
+<dialog id="screen" aria-label="Bildschirm der VM"></dialog>
+<div id="toasts" role="status" aria-live="polite"></div>
+<noscript>TalosVirtManager braucht JavaScript.</noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
