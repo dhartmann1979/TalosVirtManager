@@ -2,10 +2,10 @@
 const G = 2 ** 30, M = 2 ** 20, now = Date.now(), at = min => new Date(now - min * 60_000).toISOString();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const fail = m => { throw Object.assign(new Error(m), { status: 400 }); };
-const IMAGES = [{ id: 'ubuntu2404', label: 'Ubuntu 24.04 LTS', user: 'ubuntu', min: 10 }, { id: 'debian13', label: 'Debian 13', user: 'debian', min: 10 }, { id: 'alma10', label: 'AlmaLinux 10', user: 'almalinux', min: 10 }];
+const IMAGES = [{ id: 'ubuntu2404', label: 'Ubuntu 24.04 LTS', user: 'ubuntu', min: 10, desktop: true }, { id: 'debian13', label: 'Debian 13', user: 'debian', min: 10, desktop: true }, { id: 'alma10', label: 'AlmaLinux 10', user: 'almalinux', min: 10 }];
 
 const node = (name, ip, controlPlane, cpu, mem) => ({ name, ip, controlPlane, ready: true, cordoned: false, pressure: [], talos: 'v1.14.9', os: 'Talos (v1.14.9)', kubelet: 'v1.36.2', kernel: '6.18.70-talos', arch: 'amd64', cpu: { total: cpu, used: 0 }, mem: { total: mem * G, used: 0 }, measured: true, pods: 0, kvm: true, created: at(90000), blocks: [] });
-const vm = (name, os, cores, mem, disk, nodeName, ip, status = 'Running', extra = {}) => ({ ns: 'vms', name, os, cores, memory: mem * G, status, paused: false, migrating: false, node: status === 'Running' ? nodeName : undefined, home: nodeName, ip: status === 'Running' ? ip : undefined, agent: status === 'Running', migratable: true, restartRequired: false, restoring: false, created: at(40000), disks: [{ name: 'system', claim: `${name}-system`, size: disk * G, phase: 'Succeeded' }], snapshots: [], ...extra });
+const vm = (name, os, cores, mem, disk, nodeName, ip, status = 'Running', extra = {}) => ({ ns: 'vms', name, os, cores, memory: mem * G, status, paused: false, migrating: false, node: status === 'Running' ? nodeName : undefined, home: nodeName, ip: status === 'Running' ? ip : undefined, agent: status === 'Running', migratable: true, restartRequired: false, clipboard: false, clipboardActive: false, restoring: false, created: at(40000), disks: [{ name: 'system', claim: `${name}-system`, size: disk * G, phase: 'Succeeded' }], snapshots: [], ...extra });
 const app = (name, ns, image, want, nodes, mem, port, extra = {}) => ({ kind: 'deployment', ns, name, system: false, want, ready: want, created: at(30000), images: [{ container: name, image }], env: [], ports: port ? [port] : [], mem: mem * M, pods: nodes.map((n, i) => pod(name, n, i)), ...extra });
 const pod = (name, n) => ({ name: `${name}-${Math.random().toString(36).slice(2, 7)}`, node: n, phase: 'Running', ready: true, restarts: 0, containers: [name], created: at(500) });
 const vol = (name, ns, size, usedBy, cls = 'longhorn', shared = true) => ({ ns, name, system: false, phase: 'Bound', class: cls, size: size * G, shared, expandable: true, usedBy, created: at(30000) });
@@ -16,7 +16,7 @@ const S = {
   nodes: [node('talos-01', '192.168.10.11', true, 12, 32), node('talos-02', '192.168.10.12', true, 16, 64), node('talos-03', '192.168.10.13', true, 16, 64)],
   vms: [
     vm('fileserver', 'Debian GNU/Linux 13 (trixie)', 4, 16, 400, 'talos-02', '10.244.2.18', 'Running', { snapshots: [{ name: 'fileserver-vor-update', ready: true, created: at(2900) }] }),
-    vm('win-buero', 'Windows Server 2025', 4, 12, 120, 'talos-03', '10.244.3.7', 'Running', { migratable: false, migrateReason: 'Festplatte ist nur von einem Node aus nutzbar.' }),
+    vm('win-buero', 'Windows Server 2025', 4, 12, 120, 'talos-03', '10.244.3.7', 'Running', { clipboard: true, clipboardActive: true, migratable: false, migrateReason: 'Festplatte ist nur von einem Node aus nutzbar.' }),
     vm('homeassistant', 'Home Assistant OS', 2, 4, 32, 'talos-01', '10.244.1.22'),
     vm('testlabor', 'Ubuntu 24.04 LTS', 2, 8, 60, 'talos-03', '', 'Stopped', { snapshots: [{ name: 'testlabor-sauber', ready: true, created: at(12000) }] }),
   ],
@@ -31,7 +31,7 @@ const S = {
   services: [svc('nextcloud', 'apps', 'ClusterIP', 80, undefined, ['nextcloud']), svc('postgres', 'apps', 'ClusterIP', 5432, undefined, ['postgres']), svc('grafana', 'apps', 'NodePort', 3000, 31300, ['grafana']), svc('homeassistant', 'vms', 'LoadBalancer', 8123, 30812, ['homeassistant'], ['192.168.10.50']), svc('win-rdp', 'vms', 'NodePort', 3389, 30389, ['win-buero'])],
   ingresses: [{ ns: 'apps', name: 'cloud', class: 'traefik', tls: true, address: ['192.168.10.51'], rules: [{ host: 'cloud.example.com', path: '/', service: 'nextcloud', port: 80 }], created: at(20000) }],
   events: [{ at: at(3), count: 14, reason: 'Failed', message: 'Image "ghcr.io/paperless-ngx/paperless-ngx:2.21" wurde nicht gefunden.', ns: 'apps', kind: 'Pod', name: 'paperless' }, { at: at(47), count: 1, reason: 'Unhealthy', message: 'Readiness probe failed: connection refused', ns: 'apps', kind: 'Pod', name: 'grafana' }],
-  setup: { kubevirt: true, cdi: true, snapshots: true, snapshotClass: true, kvm: true, storage: true, defaultClass: true, metrics: true, talosApi: true, talosReady: true },
+  setup: { kubevirt: true, cdi: true, snapshots: true, snapshotClass: true, sidecar: true, kvm: true, storage: true, defaultClass: true, metrics: true, talosApi: true, talosReady: true },
 };
 S.volumes.find(v => v.class === 'lokal').expandable = false;
 
@@ -45,7 +45,7 @@ function place() {
 }
 const freest = (except) => S.nodes.filter(n => n.ready && !n.cordoned && n.name !== except).sort((a, b) => a.mem.used / a.mem.total - b.mem.used / b.mem.total)[0]?.name;
 const later = (ms, fn) => setTimeout(() => { fn(); place(); }, ms);
-const boot = v => { v.status = 'Starting'; later(3500, () => { v.status = 'Running'; v.node = freest() || S.nodes[0].name; v.ip = `10.244.${S.nodes.findIndex(n => n.name === v.node) + 1}.${20 + S.vms.indexOf(v)}`; v.agent = true; v.restartRequired = false; }); };
+const boot = v => { v.status = 'Starting'; later(3500, () => { v.status = 'Running'; v.node = freest() || S.nodes[0].name; v.ip = `10.244.${S.nodes.findIndex(n => n.name === v.node) + 1}.${20 + S.vms.indexOf(v)}`; v.agent = true; v.restartRequired = false; v.clipboardActive = v.clipboard; }); };
 const halt = v => { v.status = 'Stopping'; v.paused = false; later(2500, () => { v.status = 'Stopped'; v.node = v.ip = undefined; v.agent = false; }); };
 function evacuate(n, log) {
   n.cordoned = true; log('Node nimmt keine neuen Aufgaben mehr an.');
@@ -77,7 +77,7 @@ export async function handle(method, url, b) {
       const os = b.source === 'image' ? IMAGES.find(i => i.id === b.image).label : b.windows ? 'Windows' : 'Eigenes Abbild';
       if (b.source !== 'image' && !/^https?:\/\/./.test(b.url)) fail('Gültige Adresse angeben.');
       if (b.source !== 'iso' && !b.password && !b.sshKeys) fail('Passwort oder SSH-Schlüssel angeben, sonst kommst du nicht in die VM.');
-      const v = vm(b.name, os, +b.cores, +b.memory, +b.disk, '', '', 'Provisioning', { ns: b.ns, created: new Date().toISOString(), migratable: b.shared });
+      const v = vm(b.name, os, +b.cores, +b.memory, +b.disk, '', '', 'Provisioning', { ns: b.ns, clipboard: Boolean(b.clipboard), desktop: b.desktop, created: new Date().toISOString(), migratable: b.shared });
       Object.assign(v.disks[0], { phase: 'ImportInProgress', progress: 0 }); S.vms.push(v); S.volumes.push({ ...vol(v.disks[0].claim, b.ns, +b.disk, [v.name], b.storageClass || 'longhorn', b.shared), created: v.created });
       const t = setInterval(() => { v.disks[0].progress += 17; if (v.disks[0].progress >= 100) { clearInterval(t); v.disks[0].progress = undefined; v.disks[0].phase = 'Succeeded'; if (b.start) boot(v); else v.status = 'Stopped'; } }, 900);
       return {};
@@ -88,6 +88,7 @@ export async function handle(method, url, b) {
       start: () => boot(v), stop: () => halt(v), restart: () => boot(v), pause: () => { v.paused = true; }, unpause: () => { v.paused = false; },
       migrate: () => { const to = freest(v.node) || fail('Kein anderer Node ist frei.'); v.migrating = true; later(4000, () => { v.migrating = false; v.node = to; }); },
       resize: () => { v.cores = +b.cores; v.memory = +b.memory * G; v.restartRequired = v.status === 'Running'; },
+      clipboard: () => { v.clipboard = b.on; v.restartRequired = v.status === 'Running' && v.clipboard !== v.clipboardActive; },
       snapshot: () => { const s = { name: name(b.snapshot), ready: false, created: new Date().toISOString() }; v.snapshots.unshift(s); later(2500, () => { s.ready = true; }); },
       restore: () => { v.restoring = true; later(3000, () => { v.restoring = false; }); },
     })[p[3]](); place(); return {};

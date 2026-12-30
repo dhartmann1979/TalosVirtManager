@@ -1,5 +1,6 @@
 // Liest den Cluster und übersetzt ihn in das einfache Modell der Oberfläche.
 import { get, list, url } from './k8s.js';
+import { hasClip } from './manifests.js';
 
 /** Kubernetes-Mengen wie 500m, 4Gi oder 1e9 in eine Zahl umrechnen. */
 export function qty(v) {
@@ -97,7 +98,8 @@ export function build(r) {
       cores: (cpu.cores || 1) * (cpu.sockets || 1) * (cpu.threads || 1),
       memory: qty(t.domain.memory?.guest || t.domain.resources?.requests?.memory),
       migratable: i ? yes(i, 'LiveMigratable') : false, migrateReason: i && cond(i, 'LiveMigratable')?.message,
-      restartRequired: yes(v, 'RestartRequired'), message: [cond(v, 'Failure'), cond(v, 'Ready')].find(c => c?.message)?.message,
+      restartRequired: yes(v, 'RestartRequired') || Boolean(i && i.status?.phase === 'Running' && hasClip(v.spec.template.metadata?.annotations) !== hasClip(i.metadata.annotations)),
+      clipboard: hasClip(v.spec.template.metadata?.annotations), clipboardActive: Boolean(i) && hasClip(i.metadata.annotations), message: [cond(v, 'Failure'), cond(v, 'Ready')].find(c => c?.message)?.message,
       created: v.metadata.creationTimestamp,
       disks: (t.volumes || []).filter(x => x.dataVolume || x.persistentVolumeClaim).map(x => {
         const claim = x.dataVolume?.name || x.persistentVolumeClaim.claimName, dv = dvs[`${ns}/${claim}`], pvc = pvcs[`${ns}/${claim}`];
@@ -152,6 +154,7 @@ export function build(r) {
     namespaces: r.namespaces.filter(n => n.status?.phase === 'Active').map(n => n.metadata.name),
     setup: {
       kubevirt: r.vms !== null, cdi: r.dvs !== null, snapshots: r.snapshots !== null, snapshotClass: Boolean(r.snapshotClasses?.length),
+      sidecar: (r.kubevirts || []).some(k => k.spec?.configuration?.developerConfiguration?.featureGates?.includes('Sidecar')),
       kvm: nodes.some(n => n.kvm), storage: classes.length > 0, defaultClass: classes.some(c => c.default), metrics: r.metrics !== null,
       talosApi: r.talosApi !== null,
     },
@@ -171,7 +174,7 @@ async function load() {
     nodes: url('node'), pods: url('pod'), namespaces: url('namespace'), pvcs: url('volume'), services: url('service'),
     deployments: url('deployment'), statefulsets: url('statefulset'), daemonsets: url('daemonset'), ingresses: url('ingress'),
     classes: '/apis/storage.k8s.io/v1/storageclasses', ingressClasses: '/apis/networking.k8s.io/v1/ingressclasses',
-    events: '/api/v1/events?limit=500', vms: url('vm'), vmis: url('vmi'), migrations: url('migration'), dvs: url('datavolume'),
+    events: '/api/v1/events?limit=500', vms: url('vm'), kubevirts: url('kubevirt'), vmis: url('vmi'), migrations: url('migration'), dvs: url('datavolume'),
     snapshots: url('snapshot'), restores: url('restore'), snapshotClasses: '/apis/snapshot.storage.k8s.io/v1/volumesnapshotclasses',
     talosApi: url('talosaccess'),
   };

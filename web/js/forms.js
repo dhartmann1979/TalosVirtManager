@@ -25,13 +25,17 @@ export async function newVm() {
       <fieldset><legend>Größe</legend>${picks('size', [['klein', 'Klein', '1 Kern, 2 GB'], ['mittel', 'Mittel', '2 Kerne, 4 GB'], ['gross', 'Groß', '4 Kerne, 8 GB'], ['eigen', 'Eigene', 'Selbst festlegen']], 'mittel')}
         <div class="grid"><div data-for="own">${field('CPU-Kerne', 'cores', { type: 'number', min: 1, max: 128, value: 2 })}</div><div data-for="own">${field('Arbeitsspeicher in GB', 'memory', { type: 'number', min: 1, max: 2048, value: 4 })}</div>${field('Festplatte in GB', 'disk', { type: 'number', min: 1, value: 20 })}</div></fieldset>
       <fieldset data-for="login"><legend>Zugang</legend><div class="grid">${field('Benutzername', 'user', { autocomplete: 'off' })}${field('Passwort', 'password', { type: 'password', autocomplete: 'new-password' }, 'Oder unten einen SSH-Schlüssel angeben')}</div>${field('Öffentlicher SSH-Schlüssel', 'sshKeys', { rows: 2, placeholder: 'ssh-ed25519 AAAA…' })}</fieldset>
-      <details><summary>Weitere Einstellungen</summary><div>${classes()}${shared('Nötig, damit die VM im laufenden Betrieb auf einen anderen Node umziehen kann. Die Speicherklasse muss das unterstützen.')}<div data-for="iso">${field('Größe der ISO-Datei in GB', 'isoSize', { type: 'number', min: 1, max: 64, value: 8 })}</div>${check('Nach dem Anlegen starten', 'start', true)}</div></details>`,
+      <fieldset data-for="desktop"><legend>Grafische Oberfläche</legend>${picks('desktop', [['none', 'Ohne', 'Für Server'], ['xfce', 'Xfce', 'Schlank und schnell'], ['gnome', 'GNOME', 'Modern, braucht mehr Speicher']], 'none')}<p class="note" data-for="desktopnote">Die Oberfläche wird beim ersten Start installiert. Das dauert je nach Leitung 10 bis 30 Minuten, danach startet die VM einmal neu.</p></fieldset>
+      <details><summary>Weitere Einstellungen</summary><div>${S().setup.sidecar && check('Zwischenablage mit der Konsole abgleichen', 'clipboard', false, 'Für VMs mit grafischer Oberfläche. Text kopieren und einfügen in beide Richtungen.')}<div data-for="login2">${field('Tastatur', 'keyboard', { value: 'de', options: [['de', 'Deutsch'], ['ch', 'Schweiz'], ['us', 'Englisch (USA)'], ['gb', 'Englisch (UK)'], ['fr', 'Französisch']] })}</div>${classes()}${shared('Nötig, damit die VM im laufenden Betrieb auf einen anderen Node umziehen kann. Die Speicherklasse muss das unterstützen.')}<div data-for="iso">${field('Größe der ISO-Datei in GB', 'isoSize', { type: 'number', min: 1, max: 64, value: 8 })}</div>${check('Nach dem Anlegen starten', 'start', true)}</div></details>`,
     onOpen(f) {
       const sync = e => {
         const img = f.elements.image.value, preset = images.find(i => i.id === img), iso = img === 'iso' || img === 'windows';
-        const vis = { url: !preset, iso, login: !iso, own: f.elements.size.value === 'eigen' };
+        const vis = { url: !preset, iso, login: !iso, login2: !iso, desktop: Boolean(preset?.desktop), desktopnote: f.elements.desktop.value !== 'none', own: f.elements.size.value === 'eigen' };
         f.querySelectorAll('[data-for]').forEach(el => { el.hidden = !vis[el.dataset.for]; });
         if (SIZES[f.elements.size.value]) [f.elements.cores.value, f.elements.memory.value] = SIZES[f.elements.size.value];
+        const clip = f.elements.clipboard, gui = preset?.desktop && f.elements.desktop.value !== 'none';
+        if (clip && (!e || e.target.name === 'image' || e.target.name === 'desktop')) clip.checked = Boolean(gui || iso);
+        if (e?.target.name === 'desktop' && gui && Number(f.elements.disk.value) < 40) f.elements.disk.value = 40;
         if (!e || e.target.name === 'image') {
           f.elements.user.value = preset?.user || 'admin';
           if (img === 'windows') { f.elements.disk.value = 64; if (f.elements.size.value !== 'eigen') f.elements.size.value = 'gross'; [f.elements.cores.value, f.elements.memory.value] = SIZES.gross; }
@@ -41,7 +45,7 @@ export async function newVm() {
     },
     async onSubmit(v) {
       const iso = v.image === 'iso' || v.image === 'windows';
-      await act('POST', '/vms', { ...v, source: iso ? 'iso' : v.image === 'url' ? 'url' : 'image', windows: v.image === 'windows' }, `VM ${v.name} wird angelegt`);
+      await act('POST', '/vms', { ...v, desktop: images.find(i => i.id === v.image)?.desktop ? v.desktop : 'none', source: iso ? 'iso' : v.image === 'url' ? 'url' : 'image', windows: v.image === 'windows' }, `VM ${v.name} wird angelegt`);
     },
   });
 }
@@ -50,6 +54,14 @@ export const resizeVm = v => form({
   body: h`<div class="grid">${field('CPU-Kerne', 'cores', { type: 'number', min: 1, max: 128, value: v.cores })}${field('Arbeitsspeicher in GB', 'memory', { type: 'number', min: 1, value: Math.max(1, Math.round(v.memory / GB)) })}</div>${v.status !== 'Stopped' && h`<p class="note">Die VM läuft. Die neue Größe gilt nach dem nächsten Neustart.</p>`}`,
   onSubmit: b => act('POST', `/vms/${v.ns}/${v.name}/resize`, b, 'Größe gespeichert'),
 });
+export const clipboardVm = v => form(v.clipboard ? {
+  title: `Zwischenablage von ${v.name}`, submit: 'Abgleich entfernen', body: h`<p>Kopierter Text wird dann nicht mehr zwischen dir und der VM abgeglichen. Das gilt ab dem nächsten Neustart der VM.</p>`,
+  onSubmit: () => act('POST', `/vms/${v.ns}/${v.name}/clipboard`, { on: false }, 'Abgleich entfernt'),
+} : S().setup.sidecar ? {
+  title: `Zwischenablage für ${v.name} einrichten`, submit: 'Einrichten',
+  body: h`<p>Text, den du kopierst, lässt sich danach in der VM einfügen und umgekehrt. Das ist für VMs mit grafischer Oberfläche gedacht.</p><ul class="list"><li><div><b>Neustart nötig</b><br><span class="soft">Die VM bekommt den Abgleich beim nächsten Start über „Neu starten“ oder „Einschalten“. Ein Neustart aus der VM heraus reicht nicht.</span></div></li><li><div><b>Programm in der VM</b><br><span class="soft">In der VM muss „spice-vdagent“ laufen. Die Anleitung findest du in der Konsole unter „Zwischenablage“.</span></div></li><li><div><b>Umzug im laufenden Betrieb</b><br><span class="soft">Klappt nur, wenn dein KubeVirt QEMU 10.1 oder neuer mitbringt.</span></div></li></ul>`,
+  onSubmit: () => act('POST', `/vms/${v.ns}/${v.name}/clipboard`, { on: true }, 'Eingerichtet, aktiv nach dem Neustart'),
+} : { title: 'Zwischenablage', body: h`<p>Der Abgleich ist im Cluster noch nicht freigeschaltet. Unter „Einrichtung“ steht, wie das geht.</p>` });
 export const snapshotVm = v => form({
   title: `Snapshot von ${v.name}`, submit: 'Snapshot anlegen',
   body: h`${!S().setup.snapshotClass && h`<p class="note bad">Im Cluster ist keine Snapshot-Klasse eingerichtet. Der Speicheranbieter muss Snapshots unterstützen, sonst schlägt das hier fehl.</p>`}${field('Name', 'snapshot', { value: `${v.name.slice(0, 40)}-${new Date().toLocaleString('sv').replace(/\D/g, '').slice(0, 12)}`, autofocus: true })}${v.status !== 'Stopped' && !v.agent && h`<p class="note">In der VM läuft kein Gast-Agent. Der Snapshot entspricht dann dem Zustand nach einem Stromausfall. Für einen sauberen Stand die VM vorher ausschalten.</p>`}`,

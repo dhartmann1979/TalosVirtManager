@@ -19,7 +19,7 @@ Der Installer richtet ein, was fehlt:
 | Baustein | Wofür | Abwählen |
 |---|---|---|
 | TalosVirtManager | die Oberfläche, Namespace `talos-virt-manager` | – |
-| KubeVirt und CDI (neueste Version) | VMs und Betriebssystem-Abbilder | `--no-kubevirt` |
+| KubeVirt und CDI (neueste Version), KubeVirt-Funktion `Sidecar` | VMs, Betriebssystem-Abbilder, Zwischenablage | `--no-kubevirt` |
 | Talos-API-Zugriff für den Namespace (Rolle `os:admin`) | Neustart, Upgrade, Konfiguration der Nodes | `--no-talos-api` |
 
 Optionen anhängen: `… | bash -s -- --yes --no-talos-api`. Entfernen: `… | bash -s -- --uninstall`.
@@ -35,7 +35,9 @@ Eine **Speicherklasse** (zum Beispiel Longhorn) installiert der Installer nicht,
 
 ## Was geht
 
-- **VMs:** anlegen (Ubuntu, Debian, AlmaLinux, Windows- oder andere ISO, eigenes Abbild), starten, stoppen, pausieren, Bildschirm im Browser, Größe ändern, Snapshots, Umzug im laufenden Betrieb
+- **VMs:** anlegen (Ubuntu, Debian, AlmaLinux, Windows- oder andere ISO, eigenes Abbild), starten, stoppen, pausieren, Größe ändern, Snapshots, Umzug im laufenden Betrieb
+- **Konsole:** Bild und Text, mehrere VMs nebeneinander, Text eintippen passend zur Tastatur der VM, Rückblick auf die letzten Bilder, verbindet sich nach Neustart und Umzug von selbst
+- **Grafische Oberflächen:** Ubuntu und Debian auf Wunsch gleich mit Xfce oder GNOME, Zwischenablage in beide Richtungen (Text)
 - **Apps:** aus einem Image starten, skalieren, aktualisieren, neu starten, Protokolle
 - **Nodes:** Auslastung, sperren, räumen, neu starten, herunterfahren, Talos-Upgrade, Konfiguration ansehen und nach Prüfung ändern
 - **Speicher und Netzwerk:** Volumes, Freigaben (Services), Webadressen (Ingress)
@@ -51,7 +53,7 @@ Passwort vergessen: `kubectl -n talos-virt-manager delete secret talosvirtmanage
 ```bash
 npm ci && npm test
 ENVTEST=/pfad/zu/envtest npm run test:api   # braucht etcd, kube-apiserver und kubectl
-python3 -m http.server 8099 -d web          # Vorschau: http://localhost:8099/?demo
+npm run demo                                # Vorschau: http://localhost:8099/?demo
 ```
 
 Stand, Entscheidungen und offene Punkte: [`docs/GEDAECHTNIS.md`](docs/GEDAECHTNIS.md).

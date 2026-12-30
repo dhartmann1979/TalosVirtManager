@@ -43,11 +43,12 @@ before(async () => {
     apiVersion: 'apiextensions.k8s.io/v1', kind: 'CustomResourceDefinition', metadata: { name: `${plural}.${group}` },
     spec: { group, scope: 'Namespaced', names: { plural, kind, singular: kind.toLowerCase() }, versions: [{ name: version, served: true, storage: true, schema: { openAPIV3Schema: { type: 'object', 'x-kubernetes-preserve-unknown-fields': true } }, ...(status && { subresources: { status: {} } }) }] },
   });
-  apply([crd('kubevirt.io', 'v1', 'virtualmachines', 'VirtualMachine'), crd('kubevirt.io', 'v1', 'virtualmachineinstances', 'VirtualMachineInstance'), crd('kubevirt.io', 'v1', 'virtualmachineinstancemigrations', 'VirtualMachineInstanceMigration'),
+  apply([crd('kubevirt.io', 'v1', 'virtualmachines', 'VirtualMachine'), crd('kubevirt.io', 'v1', 'kubevirts', 'KubeVirt'), crd('kubevirt.io', 'v1', 'virtualmachineinstances', 'VirtualMachineInstance'), crd('kubevirt.io', 'v1', 'virtualmachineinstancemigrations', 'VirtualMachineInstanceMigration'),
     crd('cdi.kubevirt.io', 'v1beta1', 'datavolumes', 'DataVolume'), crd('snapshot.kubevirt.io', 'v1beta1', 'virtualmachinesnapshots', 'VirtualMachineSnapshot'), crd('snapshot.kubevirt.io', 'v1beta1', 'virtualmachinerestores', 'VirtualMachineRestore'),
     crd('talos.dev', 'v1alpha1', 'serviceaccounts', 'ServiceAccount')]);
   kubectl(['apply', '-f', '-'], fs.readFileSync(new URL('../deploy/install.yaml', import.meta.url)));
   apply([
+    { apiVersion: 'v1', kind: 'Namespace', metadata: { name: 'kubevirt' } }, { apiVersion: 'kubevirt.io/v1', kind: 'KubeVirt', metadata: { name: 'kubevirt', namespace: 'kubevirt' }, spec: { configuration: { developerConfiguration: { featureGates: ['Snapshot', 'Sidecar'] } } } },
     { apiVersion: 'storage.k8s.io/v1', kind: 'StorageClass', metadata: { name: 'schnell', annotations: { 'storageclass.kubernetes.io/is-default-class': 'true' } }, provisioner: 'test/x', allowVolumeExpansion: true },
     { apiVersion: 'v1', kind: 'Node', metadata: { name: 'node-a', labels: { 'node-role.kubernetes.io/control-plane': '' } } },
   ]);
@@ -55,11 +56,12 @@ before(async () => {
 
   // Vorgeschalteter Proxy: beantwortet die KubeVirt-Unterressourcen, alles andere geht zum echten API-Server.
   const front = http.createServer((q, s) => {
-    if (q.url.startsWith('/apis/subresources.kubevirt.io')) { calls.push(`${q.method} ${q.url}`); s.end('{}'); return; }
+    if (q.url.startsWith('/apis/subresources.kubevirt.io')) { calls.push(`${q.method} ${q.url}`); s.end(q.url.endsWith('/screenshot') ? Buffer.from('89504e470d0a1a0a00', 'hex') : '{}'); return; }
     q.pipe(https.request({ host: '127.0.0.1', port: API, method: q.method, path: q.url, headers: q.headers, rejectUnauthorized: false }, r => { s.writeHead(r.statusCode, r.headers); r.pipe(s); }));
   });
   front.on('upgrade', (q, sock) => {
     calls.push(`UPGRADE ${q.url} ${q.headers['sec-websocket-protocol']}`);
+    if (q.url.includes('/besetzt/')) { sock.end('HTTP/1.1 503 Service Unavailable\r\nContent-Length: 38\r\n\r\nActive VNC connection. Request denied.'); return; }
     const accept = crypto.createHash('sha1').update(`${q.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
     sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: plain.kubevirt.io\r\n\r\n`);
     sock.write(Buffer.concat([Buffer.from([0x82, 12]), Buffer.from('RFB 003.008\n')]));
@@ -107,15 +109,45 @@ test('VM anlegen, steuern, ändern, sichern, löschen', async () => {
   assert.match((await ok('GET', '/yaml/vm/vms/web01')).yaml, /kind: VirtualMachine/);
   await ok('DELETE', '/snapshots/vms/vor-update'); await ok('DELETE', '/vms/vms/web01');
 });
-test('Bildschirm wird durchgereicht, aber nur mit Anmeldung und eigener Herkunft', async () => {
-  const connect = headers => new Promise((resolve, reject) => {
-    const q = https.request({ host: '127.0.0.1', port: APP, path: '/api/vnc/vms/web01', rejectUnauthorized: false, headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'sec-websocket-protocol': 'plain.kubevirt.io', ...headers } });
-    q.on('upgrade', (r, s, head) => { const done = d => { s.destroy(); resolve(d.toString('latin1')); }; head.length ? done(head) : s.once('data', done); });
+test('Zwischenablage je VM ein- und ausschalten, fremde Hooks bleiben', async () => {
+  await ok('POST', '/vms', { name: 'pc01', ns: 'vms', source: 'image', image: 'debian13', desktop: 'xfce', clipboard: true, cores: 2, memory: 4, disk: 40, password: 'x' });
+  await ok('POST', '/vms', { name: 'pc02', ns: 'vms', source: 'image', image: 'ubuntu2404', cores: 2, memory: 4, disk: 20, password: 'x' });
+  assert.match(kubectl(['-n', 'vms', 'get', 'configmap', 'talosvirtmanager-clipboard', '-o', 'yaml']), /qemu-vdagent/);
+  let s = await state(); assert.equal(s.setup.sidecar, true); assert.deepEqual(s.vms.map(v => [v.name, v.clipboard]), [['pc01', true], ['pc02', false]]);
+  const H = 'hooks.kubevirt.io/hookSidecars', read = () => JSON.parse(kubectl(['-n', 'vms', 'get', 'virtualmachine', 'pc02', '-o', 'json'])).spec.template.metadata.annotations?.[H];
+  kubectl(['-n', 'vms', 'patch', 'virtualmachine', 'pc02', '--type=merge', '-p', JSON.stringify({ spec: { template: { metadata: { annotations: { [H]: '[{"image":"eigener"}]' } } } } })]);
+  await ok('POST', '/vms/vms/pc02/clipboard', { on: true }); await ok('POST', '/vms/vms/pc02/clipboard', { on: true });
+  assert.deepEqual(JSON.parse(read()).map(x => x.image || x.configMap.name), ['eigener', 'talosvirtmanager-clipboard']);
+  await ok('POST', '/vms/vms/pc02/clipboard', { on: false }); assert.equal(read(), '[{"image":"eigener"}]');
+  await ok('POST', '/vms/vms/pc01/clipboard', { on: false }); assert.equal((await state()).vms[0].clipboard, false);
+  for (const n of ['pc01', 'pc02']) await ok('DELETE', `/vms/vms/${n}`);
+});
+test('Konsolen: Anmeldung, Herkunft, Belegung und Übernahme', async () => {
+  const own = { cookie, origin: `https://127.0.0.1:${APP}` };
+  const open = (p, headers = own) => new Promise((resolve, reject) => {
+    const q = https.request({ host: '127.0.0.1', port: APP, path: `/api/${p}`, rejectUnauthorized: false, headers: { connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': '13', 'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==', 'sec-websocket-protocol': 'plain.kubevirt.io', ...headers } });
+    q.on('upgrade', (r, s, head) => { const c = { s, data: head, code: () => (c.data.at(-1) === undefined ? 0 : c.data.lastIndexOf(0x88) < 0 ? 0 : c.data.readUInt16BE(c.data.lastIndexOf(0x88) + 2)) }; s.on('data', d => { c.data = Buffer.concat([c.data, d]); }); s.on('error', () => {}); setTimeout(() => resolve(c), 250); });
     q.on('response', r => { r.resume(); resolve(r.statusCode); }); q.on('error', reject); q.end();
   });
-  assert.match(await connect({ cookie, origin: `https://127.0.0.1:${APP}` }), /RFB 003\.008/);
-  assert.equal(await connect({ cookie, origin: 'https://boese.example' }), 403);
-  assert.equal(await connect({ origin: `https://127.0.0.1:${APP}` }), 403);
+  assert.equal(await open('vnc/vms/web01', { cookie, origin: 'https://boese.example' }), 403);
+  assert.equal(await open('console/vms/web01', { origin: own.origin }), 403);
+  assert.equal(await open('exec/vms/web01'), 404);
+  const a = await open('vnc/vms/web01?keep=1'); assert.match(a.data.toString('latin1'), /RFB 003\.008/);
+  assert.match(calls.at(-1), /virtualmachineinstances\/web01\/vnc\?preserveSession=true plain\.kubevirt\.io/);
+  const b = await open('vnc/vms/web01?keep=1'); assert.equal(b.code(), 4001, 'Wiederverbinden verdrängt niemanden');
+  const t = await open('console/vms/web01?keep=1'); assert.match(calls.at(-1), /web01\/console plain/); assert.equal(t.code(), 0, 'Text und Bild gleichzeitig');
+  const c = await open('vnc/vms/web01'); assert.match(c.data.toString('latin1'), /RFB/); assert.equal(a.code(), 4002, 'alte Sitzung erfährt den Grund');
+  c.s.destroy(); t.s.destroy(); await sleep(200);
+  const d = await open('vnc/vms/web01?keep=1'); assert.match(d.data.toString('latin1'), /RFB/, 'nach dem Schließen wieder frei'); d.s.destroy();
+  assert.equal((await open('vnc/vms/besetzt?keep=1')).code(), 4001, 'fremde Sitzung, zum Beispiel virtctl');
+});
+test('Vorschaubild kommt als PNG und wird kurz zwischengespeichert', async () => {
+  const get = () => new Promise(r => https.get({ host: '127.0.0.1', port: APP, path: '/api/screenshot/vms/web01', rejectUnauthorized: false, headers: { cookie } }, x => { x.resume(); r(x); }));
+  const n = calls.length; assert.equal((await get()).headers['content-type'], 'image/png'); await get(); assert.equal(calls.length, n + 1);
+});
+test('Bibliotheken: nur die freigegebenen sind lesbar', async () => {
+  const code = p => new Promise(r => https.get({ host: '127.0.0.1', port: APP, path: p, rejectUnauthorized: false }, x => { x.resume(); r(x.statusCode); }));
+  assert.equal(await code('/vendor/xterm/lib/xterm.mjs'), 200); assert.equal(await code('/vendor/yaml/dist/index.js'), 404); assert.equal(await code('/vendor/xterm/%2e%2e/%2e%2e/yaml/dist/index.js'), 404);
 });
 test('App mit Volume, Dienst und Ingress', async () => {
   await ok('POST', '/apps', { name: 'wiki', ns: 'apps', image: 'nginx:1.29', replicas: 1, port: 80, expose: 'NodePort', volumeSize: 5, volumePath: '/data', env: [{ name: 'A', value: 'b' }] });

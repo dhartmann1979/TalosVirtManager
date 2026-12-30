@@ -57,6 +57,14 @@ fi
 has_kubevirt=0; kubectl get crd virtualmachines.kubevirt.io >/dev/null 2>&1 && has_kubevirt=1
 has_cdi=0; kubectl get crd datavolumes.cdi.kubevirt.io >/dev/null 2>&1 && has_cdi=1
 
+# Bestehendes KubeVirt: fehlt die Funktion für die Zwischenablage?
+GATES="" KV="" ADD_GATE=0
+if [ "$has_kubevirt" = 1 ] && [ "$KUBEVIRT" = 1 ]; then
+  KV=$(kubectl get kubevirts.kubevirt.io -A -o jsonpath='{.items[0].metadata.namespace} {.items[0].metadata.name}' 2>/dev/null || true)
+  GATES=$(kubectl get kubevirts.kubevirt.io -A -o jsonpath='{range .items[0].spec.configuration.developerConfiguration.featureGates[*]}{@}{"\n"}{end}' 2>/dev/null || true)
+  if [ -n "${KV// /}" ] && ! grep -qx Sidecar <<<"$GATES"; then ADD_GATE=1; fi
+fi
+
 # Welche Steuerungs-Nodes brauchen noch die Freigabe der Talos-API?
 CPS=""
 if [ "$TALOS" = 1 ] && ! kubectl -n "$NS" get secret talosvirtmanager-talos >/dev/null 2>&1; then
@@ -72,7 +80,7 @@ fi
 say "Installation in Cluster „$CONTEXT“"
 note "TalosVirtManager in den Namespace $NS, erreichbar über Port 30443 auf jedem Node"
 if [ "$KUBEVIRT" = 1 ]; then
-  if [ "$has_kubevirt" = 1 ]; then note "KubeVirt ist schon da und bleibt unverändert"; else note "KubeVirt (neueste Version) für virtuelle Maschinen"; fi
+  if [ "$has_kubevirt" = 1 ]; then note "KubeVirt ist schon da und bleibt in seiner Version"; [ "$ADD_GATE" = 0 ] || note "KubeVirt-Funktion „Sidecar“ einschalten, für die Zwischenablage in der Konsole"; else note "KubeVirt (neueste Version) für virtuelle Maschinen"; fi
   if [ "$has_cdi" = 1 ]; then note "CDI ist schon da und bleibt unverändert"; else note "CDI (neueste Version) zum Laden von Betriebssystem-Abbildern"; fi
 fi
 if [ -n "$CPS" ]; then note "Talos-API für diesen Namespace freischalten (Rolle os:admin) auf: $(echo "$CPS" | tr '\n' ' ')"; fi
@@ -91,10 +99,15 @@ metadata: { name: kubevirt, namespace: kubevirt }
 spec:
   configuration:
     developerConfiguration:
-      featureGates: [Snapshot]
+      featureGates: [Snapshot, Sidecar]
   workloadUpdateStrategy:
     workloadUpdateMethods: [LiveMigrate]
 Y
+fi
+if [ "$ADD_GATE" = 1 ]; then
+  say "Zwischenablage freischalten"
+  LIST=$(printf '%s\nSidecar\n' "$GATES" | awk 'NF { printf "%s\"%s\"", s, $0; s="," }')
+  kubectl -n "${KV% *}" patch kubevirts.kubevirt.io "${KV#* }" --type merge -p "{\"spec\":{\"configuration\":{\"developerConfiguration\":{\"featureGates\":[$LIST]}}}}"
 fi
 if [ "$KUBEVIRT" = 1 ] && [ "$has_cdi" = 0 ]; then
   say "CDI"

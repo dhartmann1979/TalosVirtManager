@@ -16,10 +16,11 @@ Weboberfläche für Talos Linux mit KubeVirt. Node.js ohne Framework, Oberfläch
 - Neue Funktionen auch in `web/js/demo.js` nachstellen, sonst bricht die Vorschau.
 
 ## Aufbau
-- `server/index.js` HTTP, Anmeldung, statische Dateien, VNC-Durchleitung
+- `server/index.js` HTTP, Anmeldung, statische Dateien
 - `server/actions.js` alle API-Routen, `server/state.js` Cluster zu einfachem Modell, `server/manifests.js` Formulare zu Kubernetes-Objekten
 - `server/talos.js` talosctl, `server/jobs.js` lange Node-Aktionen, `server/auth.js` Konto und Sitzungen, `server/k8s.js` API-Client
+- `server/console.js` und `web/js/console.js` VM-Konsolen, `keys.js` Tastatur, `layouts.js` erzeugt mit `tools/tastatur.py`, `demo-screen.js` nachgestellte Bildschirme
 - `web/js/app.js` Ansichten und Aktionen, `forms.js` Formulare, `ui.js` Bausteine, `demo.js` nachgestellter Cluster
 
 ## Prüfen
-`npm test`, `ENVTEST=… npm run test:api`, `bash -n install.sh`, dann `web/?demo` im Browser ansehen (hell, dunkel, 390 px).
+`npm test`, `ENVTEST=… npm run test:api`, `bash -n install.sh`, dann `npm run demo` im Browser ansehen (hell, dunkel, 390 px).

@@ -5,6 +5,7 @@ import { state } from './state.js';
 import * as m from './manifests.js';
 import * as talos from './talos.js';
 import * as jobs from './jobs.js';
+import { screenshot } from './console.js';
 import { changePassword } from './auth.js';
 
 const { InputError } = m;
@@ -12,6 +13,11 @@ const APP = ['deployment', 'statefulset', 'daemonset'];
 const kindOf = (k, allowed) => { if (!allowed.includes(k)) throw new InputError('Unbekannte Art.'); return k; };
 const strategic = (path, body) => kube('PATCH', path, body, { type: 'application/strategic-merge-patch+json' });
 
+async function ensureClip(ns) {
+  if (!(await state()).setup.sidecar) throw new KubeError(409, 'Der Abgleich der Zwischenablage ist im Cluster noch nicht freigeschaltet. Die Anleitung steht unter „Einrichtung“.');
+  const c = m.clipConfig(ns);
+  await post(url('configmap', ns), c).catch(e => { if (e.status !== 409) throw e; return merge(url('configmap', ns, m.CLIP), { data: c.data }); });
+}
 async function ensureNamespace(ns) {
   await post(url('namespace'), { apiVersion: 'v1', kind: 'Namespace', metadata: { name: m.name(ns, 'Bereich'), labels: m.MANAGED } })
     .catch(e => { if (e.status !== 409) throw e; });
@@ -26,7 +32,7 @@ function protect(ns) { if (ns === ownNamespace) throw new InputError('TalosVirtM
 /** Schlüssel: „METHODE Muster“. Platzhalter kommen dekodiert in p an, der Body in b, die Query in q. */
 export const routes = {
   'GET /state': async () => ({ ...(await state()), jobs: jobs.jobs, setup: { ...(await state()).setup, talosReady: talos.available() } }),
-  'GET /images': async () => Object.entries(m.IMAGES).map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min })),
+  'GET /images': async () => Object.entries(m.IMAGES).map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, desktop: Boolean(m.DESKTOPS.xfce[id]) })),
   'POST /password': async (p, b) => { await changePassword(b.old, b.next); return { relogin: true }; },
   'GET /yaml/:kind/:ns/:name': async p => {
     const o = await get(url(kindOf(p.kind, [...APP, 'vm', 'volume', 'service', 'ingress', 'node', 'pod']), p.ns === '-' ? null : p.ns, p.name));
@@ -39,6 +45,7 @@ export const routes = {
   'POST /vms': async (p, b) => {
     const { vm, secret } = m.vm(b);
     await ensureNamespace(b.ns);
+    if (b.clipboard) await ensureClip(b.ns);
     if (secret) await post(url('secret', b.ns), secret);
     try {
       const made = await post(url('vm', b.ns), vm);
@@ -59,6 +66,11 @@ export const routes = {
         const cores = m.int(b.cores, 1, 128, 'CPU-Kerne'), mem = m.int(b.memory, 1, 2048, 'Arbeitsspeicher');
         return merge(url('vm', p.ns, p.name), { spec: { template: { spec: { domain: { cpu: { cores, sockets: 1, threads: 1 }, memory: { guest: `${mem}Gi` } } } } } });
       }
+      case 'clipboard': {
+        const old = (await get(url('vm', p.ns, p.name))).spec.template.metadata?.annotations;
+        if (b.on) await ensureClip(p.ns);
+        return merge(url('vm', p.ns, p.name), { spec: { template: { metadata: { annotations: { [m.HOOK]: m.clipAnnotation(old, Boolean(b.on)) } } } } });
+      }
       case 'snapshot': return post(url('snapshot', p.ns), {
         apiVersion: 'snapshot.kubevirt.io/v1beta1', kind: 'VirtualMachineSnapshot', metadata: { name: m.name(b.snapshot), namespace: p.ns, labels: m.MANAGED },
         spec: { source: { apiGroup: 'kubevirt.io', kind: 'VirtualMachine', name: p.name } },
@@ -74,6 +86,7 @@ export const routes = {
     }
     throw new KubeError(404, 'Unbekannte Aktion.');
   },
+  'GET /screenshot/:ns/:name': p => screenshot(p.ns, p.name),
   'DELETE /snapshots/:ns/:name': p => del(url('snapshot', p.ns, p.name)),
   'DELETE /vms/:ns/:name': async (p, b, q) => {
     if (q.get('keepDisks') !== '1') return del(url('vm', p.ns, p.name), { propagationPolicy: 'Background' });

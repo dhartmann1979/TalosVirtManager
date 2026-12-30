@@ -36,6 +36,30 @@ export const IMAGES = {
   alma10: { label: 'AlmaLinux 10', url: 'https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-latest.x86_64.qcow2', user: 'almalinux', min: 10 },
 };
 
+// Zwischenablage: KubeVirt kennt dafür kein Feld. Ein Hook ergänzt deshalb beim Start den Kanal,
+// über den QEMU mit dem Programm spice-vdagent in der VM spricht. Nur Shell-Bordmittel, kein sed nötig.
+export const HOOK = 'hooks.kubevirt.io/hookSidecars', CLIP = 'talosvirtmanager-clipboard';
+export const CLIP_SCRIPT = `#!/bin/sh
+# Von TalosVirtManager verwaltet. $4 ist die VM-Definition, die Ausgabe ersetzt sie.
+xml=$4
+case $xml in
+  *qemu-vdagent*) printf '%s' "$xml" ;;
+  *'</devices>'*) printf '%s%s%s' "\${xml%%</devices>*}" "<channel type='qemu-vdagent'><source><clipboard copypaste='yes'/><mouse mode='server'/></source><target type='virtio' name='com.redhat.spice.0'/></channel></devices>" "\${xml#*</devices>}" ;;
+  *) printf '%s' "$xml" ;;
+esac
+`;
+export const clipConfig = ns => ({ apiVersion: 'v1', kind: 'ConfigMap', metadata: meta(CLIP, ns), data: { 'hook.sh': CLIP_SCRIPT } });
+const hooks = a => { try { const l = JSON.parse(a?.[HOOK] || '[]'); return Array.isArray(l) ? l : []; } catch { return []; } };
+export const hasClip = annotations => hooks(annotations).some(x => x?.configMap?.name === CLIP);
+/** Neuer Wert der Hook-Annotation. Fremde Hooks bleiben erhalten, null entfernt die Annotation. */
+export function clipAnnotation(annotations, on) {
+  const rest = hooks(annotations).filter(x => x?.configMap?.name !== CLIP);
+  if (on) rest.push({ args: ['--version', 'v1alpha3'], configMap: { name: CLIP, key: 'hook.sh', hookPath: '/usr/bin/onDefineDomain' } });
+  return rest.length ? JSON.stringify(rest) : null;
+}
+export const DESKTOPS = { xfce: { ubuntu2404: ['xubuntu-desktop-minimal'], debian13: ['task-xfce-desktop'] }, gnome: { ubuntu2404: ['ubuntu-desktop-minimal'], debian13: ['task-gnome-desktop'] } };
+const KEYBOARDS = ['de', 'ch', 'us', 'gb', 'fr'];
+
 /** Liefert { vm, secret } für eine neue VM. source: image | url | iso */
 export function vm(f) {
   const n = name(f.name), ns = name(f.ns, 'Bereich');
@@ -48,7 +72,14 @@ export function vm(f) {
   else if (f.source === 'url') src = httpUrl(f.url, 'Adresse des Abbilds');
   else if (f.source === 'iso') isoUrl = httpUrl(f.url, 'Adresse der ISO-Datei');
   else fail('Quelle auswählen.');
-  const disk = int(f.disk, f.source === 'image' ? preset.min : 1, 65536, 'Festplatte');
+  const desktop = f.source === 'image' && f.desktop && f.desktop !== 'none' ? DESKTOPS[f.desktop]?.[f.image] || fail('Für dieses System gibt es keine fertige grafische Oberfläche.') : null;
+  if (desktop) {
+    if (!f.password) fail('Für die Anmeldung an der grafischen Oberfläche ist ein Passwort nötig.');
+    if (mem < 2) fail('Eine grafische Oberfläche braucht mindestens 2 GB Arbeitsspeicher.');
+    // Das schlanke Cloud-Image bringt keine Grafiktreiber mit.
+    if (f.image === 'debian13') src = src.replace('genericcloud', 'generic');
+  }
+  const disk = int(f.disk, desktop ? 25 : f.source === 'image' ? preset.min : 1, 65536, 'Festplatte');
 
   const bus = windows ? 'sata' : 'virtio';
   const disks = [{ name: 'system', bootOrder: 1, disk: { bus } }];
@@ -73,12 +104,18 @@ export function vm(f) {
     const keys = String(f.sshKeys || '').split('\n').map(s => s.trim()).filter(Boolean);
     if (keys.some(k => !/^(ssh-|ecdsa-|sk-)\S+ \S+/.test(k))) fail('SSH-Schlüssel: je Zeile einen öffentlichen Schlüssel einfügen, zum Beispiel „ssh-ed25519 AAAA…“.');
     if (!f.password && !keys.length) fail('Passwort oder SSH-Schlüssel angeben, sonst kommst du nicht in die VM.');
+    const keyboard = f.keyboard || 'de'; if (!KEYBOARDS.includes(keyboard)) fail('Tastatur auswählen.');
+    const agent = [...(f.clipboard ? ['spice-vdagent'] : []), ...(desktop || [])];
     const cloud = {
       hostname: n, user, ssh_pwauth: Boolean(f.password),
       ...(f.password && { password: String(f.password), chpasswd: { expire: false } }),
       ...(keys.length && { ssh_authorized_keys: keys }),
-      packages: ['qemu-guest-agent'],
-      runcmd: [['systemctl', 'enable', '--now', 'qemu-guest-agent']],
+      keyboard: { layout: keyboard }, package_update: true,
+      packages: ['qemu-guest-agent', ...agent, ...(desktop && f.image === 'ubuntu2404' ? ['linux-generic'] : [])],
+      runcmd: [['systemctl', 'enable', '--now', 'qemu-guest-agent'],
+        // Unter Wayland erreicht spice-vdagent die Zwischenablage nicht zuverlässig.
+        ...(f.desktop === 'gnome' && desktop ? [['sh', '-c', "for f in /etc/gdm3/custom.conf /etc/gdm3/daemon.conf; do [ -f $f ] && sed -i 's/^#\\?WaylandEnable=.*/WaylandEnable=false/' $f; done; true"]] : [])],
+      ...(desktop && { power_state: { mode: 'reboot', message: 'Grafische Oberfläche ist installiert' } }),
     };
     // JSON ist gültiges YAML. So kann keine Eingabe aus ihrem Feld ausbrechen.
     secret = { apiVersion: 'v1', kind: 'Secret', metadata: meta(`${n}-cloudinit`, ns), type: 'Opaque', stringData: { userdata: `#cloud-config\n${JSON.stringify(cloud, null, 1)}\n` } };
@@ -88,7 +125,9 @@ export function vm(f) {
 
   const domain = {
     cpu: { cores, sockets: 1, threads: 1 }, memory: { guest: `${mem}Gi` },
-    devices: { disks, interfaces: [{ name: 'default', masquerade: {}, model: windows ? 'e1000e' : 'virtio' }], rng: {} },
+    devices: { disks, interfaces: [{ name: 'default', masquerade: {}, model: windows ? 'e1000e' : 'virtio' }], rng: {},
+      // Absolute Mausposition: sonst laufen Zeiger im Browser und in der VM auseinander.
+      inputs: [{ name: 'tablet', type: 'tablet', bus: 'usb' }] },
   };
   if (windows) {
     domain.machine = { type: 'q35' };
@@ -96,7 +135,6 @@ export function vm(f) {
     domain.firmware = { bootloader: { efi: { secureBoot: true } } };
     domain.clock = { utc: {}, timer: { hpet: { present: false }, pit: { tickPolicy: 'delay' }, rtc: { tickPolicy: 'catchup' }, hyperv: {} } };
     domain.devices.tpm = {};
-    domain.devices.inputs = [{ name: 'tablet', type: 'tablet', bus: 'usb' }];
   }
   return {
     secret,
@@ -107,7 +145,7 @@ export function vm(f) {
         runStrategy: f.start === false ? 'Halted' : 'Always',
         dataVolumeTemplates: templates,
         template: {
-          metadata: { labels: { 'kubevirt.io/domain': n } },
+          metadata: { labels: { 'kubevirt.io/domain': n }, ...(f.clipboard && { annotations: { [HOOK]: clipAnnotation(null, true) } }) },
           spec: { evictionStrategy: 'LiveMigrateIfPossible', terminationGracePeriodSeconds: 180, domain, networks: [{ name: 'default', pod: {} }], volumes },
         },
       },

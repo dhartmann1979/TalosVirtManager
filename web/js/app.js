@@ -1,6 +1,7 @@
 import { api, demo } from './api.js';
 import { h, $, put, icon, status, bytes, num, ago, toast, confirm, form, showText } from './ui.js';
 import * as F from './forms.js';
+import * as C from './console.js';
 
 let grid = true; try { grid = localStorage.getItem('tvm-vms') !== 'liste'; } catch { /* ohne Speicher: Kacheln */ }
 let S, view = '', panel = null, panelKey = '', last = '', showSystem = false, offline = false;
@@ -43,7 +44,7 @@ const kindName = { deployment: 'App', statefulset: 'App mit festem Speicher', da
 function problems() {
   const p = [];
   for (const n of S.nodes) { const s = nodeStatus(n); if (s[0] === 'bad' || n.pressure.length) p.push([s, `Node ${n.name}`, n.pressure.join(', '), open('node', n)]); }
-  for (const v of S.vms) { const s = vmStatus(v); if (s[0] === 'bad') p.push([s, `VM ${v.name}`, v.message, open('vm', v)]); else if (v.restartRequired) p.push([['warn', 'Neustart nötig'], `VM ${v.name}`, 'Geänderte Größe gilt erst nach einem Neustart.', open('vm', v)]); }
+  for (const v of S.vms) { const s = vmStatus(v); if (s[0] === 'bad') p.push([s, `VM ${v.name}`, v.message, open('vm', v)]); else if (v.restartRequired) p.push([['warn', 'Neustart nötig'], `VM ${v.name}`, 'Eine Änderung gilt erst danach.', open('vm', v)]); }
   for (const a of S.apps) { const s = appStatus(a); if (s[0] === 'bad') p.push([s, `App ${a.name}`, a.problem?.message, open('app', a)]); }
   for (const v of S.volumes) if (v.phase === 'Lost' || (v.phase === 'Pending' && v.usedBy.length && Date.now() - new Date(v.created) > 300_000)) p.push([volStatus(v), `Volume ${v.name}`, 'Prüfe die Speicherklasse.', open('volume', v)]);
   return p;
@@ -82,11 +83,11 @@ const VIEWS = {
       const list = S.vms.filter(v => match(v.name, v.ns, v.os, v.node, v.ip, vmStatus(v)[1]));
       if (list.length && grid) return h`<div class="tiles">${list.map(v => {
         const on = v.status === 'Running', off = v.status === 'Stopped', id = open('vm', v);
-        return h`<article class="tile" data-open="${id}"><button class="mon ${on ? '' : 'off'}" data-act="${on ? 'screen' : off ? 'start' : 'show'}" data-id="${id}"><b>${v.os || 'Unbekanntes System'}</b><span class="go">${on ? h`${icon('vm')}Bildschirm öffnen` : off ? h`${icon('play')}Einschalten` : vmStatus(v)[1]}</span></button>
+        return h`<article class="tile" data-open="${id}"><button class="mon ${on ? '' : 'off'}" data-act="${on ? 'screen' : off ? 'start' : 'show'}" data-id="${id}">${on && h`<img data-shot="${v.ns}/${v.name}" alt="" hidden>`}<b>${v.os || 'Unbekanntes System'}</b><span class="go">${on ? h`${icon('vm')}Konsole öffnen` : off ? h`${icon('play')}Einschalten` : vmStatus(v)[1]}</span></button>
         <div class="in"><div class="hd">${link('vm', v)}${status(vmStatus(v))}</div><div class="soft">${cores(v)}, ${bytes(v.memory)}<br>${v.node ? `${v.node}, ${v.ip || 'noch ohne Adresse'}` : `Bereich ${v.ns}`}</div></div></article>`;
       })}</div>`;
       return list.length ? cells(['Name', 'Status', 'System', 'Größe', 'Node', 'Adresse', ''], list.map(v => h`<tr data-open="${open('vm', v)}"><td>${link('vm', v)}<br><span class="soft small">${v.ns}</span></td>${td('Status', status(vmStatus(v)))}${td('System', v.os || 'Unbekannt')}${td('Größe', `${v.cores} ${v.cores === 1 ? 'Kern' : 'Kerne'}, ${bytes(v.memory)}`)}${td('Node', v.node || '–')}${td('Adresse', v.ip || '–')}
-        <td class="acts"><div class="row">${v.status === 'Running' ? h`${iconBtn('screen', open('vm', v), `Bildschirm von ${v.name}`, 'vm')}${iconBtn('stop', open('vm', v), `${v.name} herunterfahren`, 'stop')}` : v.status === 'Stopped' ? iconBtn('start', open('vm', v), `${v.name} starten`, 'play') : ''}</div></td></tr>`)) : nothing();
+        <td class="acts"><div class="row">${v.status === 'Running' ? h`${iconBtn('screen', open('vm', v), `Konsole von ${v.name}`, 'vm')}${iconBtn('stop', open('vm', v), `${v.name} herunterfahren`, 'stop')}` : v.status === 'Stopped' ? iconBtn('start', open('vm', v), `${v.name} starten`, 'play') : ''}</div></td></tr>`)) : nothing();
     },
   },
   apps: {
@@ -143,6 +144,7 @@ function checks() {
     { title: 'Hardware-Virtualisierung', ok: s.kvm, need: s.kubevirt, good: `Verfügbar auf ${S.nodes.filter(n => n.kvm).length} von ${S.nodes.length} Nodes.`, text: 'Kein Node meldet KVM. Schalte im BIOS Intel VT-x oder AMD-V ein. Läuft Talos selbst als VM, muss dort verschachtelte Virtualisierung aktiv sein.' },
     { title: 'Speicherklasse', ok: s.storage, need: true, good: s.defaultClass ? 'Vorhanden, mit Standard.' : 'Vorhanden, aber keine ist als Standard gesetzt. Wähle sie beim Anlegen aus.', text: 'Ohne Speicherklasse gibt es keine Festplatten für VMs und keine Volumes. Für den Umzug laufender VMs muss sie Zugriff von mehreren Nodes erlauben.', url: ['https://docs.siderolabs.com/', 'Speicher in der Talos-Dokumentation'] },
     { title: 'Talos-API', ok: s.talosReady, need: true, good: 'Neustart, Upgrade und Konfiguration der Nodes sind möglich.', text: s.talosApi ? 'Freigeschaltet, der Zugang wird gerade angelegt. Das dauert ein bis zwei Minuten.' : 'Muss auf den Steuerungs-Nodes freigeschaltet werden. Der Installer macht das, wenn talosctl auf deinem Rechner eingerichtet ist. Von Hand geht es so:', cmd: s.talosApi ? null : `talosctl -n ${S.nodes.filter(n => n.controlPlane).map(n => n.ip).join(',') || 'STEUERUNGS-NODE'} patch machineconfig -p '{"machine":{"features":{"kubernetesTalosAPIAccess":{"enabled":true,"allowedRoles":["os:admin"],"allowedKubernetesNamespaces":["talos-virt-manager"]}}}}'` },
+    { title: 'Zwischenablage in der Konsole', ok: s.sidecar, good: 'Lässt sich je VM einschalten.', text: 'Text zwischen dir und VMs mit grafischer Oberfläche kopieren. Der Installer schaltet dafür die KubeVirt-Funktion „Sidecar“ ein. Wer VMs anlegen darf, kann damit auch eigene Hilfsprogramme neben einer VM starten.', cmd: INSTALL },
     { title: 'Snapshots', ok: s.snapshots && s.snapshotClass, good: 'VMs lassen sich sichern und zurücksetzen.', text: 'Braucht einen Speicheranbieter mit CSI-Snapshots und eine VolumeSnapshotClass, zum Beispiel Longhorn.' },
     { title: 'Messwerte', ok: s.metrics, good: 'Auslastung der Nodes wird gemessen.', text: 'Ohne metrics-server zeigt die Oberfläche statt der Auslastung die reservierten Mengen.', url: ['https://github.com/kubernetes-sigs/metrics-server', 'metrics-server auf GitHub'] },
   ];
@@ -160,10 +162,10 @@ function find(id) { const [type, ns, name, kind] = id.split('|'); return [type, 
 const DETAIL = {
   vm(v) {
     const on = v.status === 'Running', off = v.status === 'Stopped';
-    return [vmStatus(v), h`<div class="row">${on ? h`${btn('screen', 'Bildschirm', { ic: 'vm', cls: 'main' })}${btn('stop', 'Herunterfahren', { ic: 'stop' })}${btn('restart', 'Neu starten', { ic: 'again' })}${v.paused ? btn('unpause', 'Fortsetzen', { ic: 'play' }) : btn('pause', 'Pausieren', { ic: 'pause' })}` : off ? btn('start', 'Starten', { ic: 'play', cls: 'main' }) : btn('kill', 'Sofort ausschalten', { ic: 'stop' })}</div>
-      ${v.message && !on && !off && h`<p class="note">${v.message}</p>`}${v.restartRequired && h`<p class="note">Geänderte Größe gilt erst nach einem Neustart.</p>`}
-      ${facts([['System', v.os || 'Unbekannt'], ['Größe', `${v.cores} ${v.cores === 1 ? 'Kern' : 'Kerne'}, ${bytes(v.memory)}`], ['Node', v.node], ['Adresse', v.ip], ['Gast-Agent', on ? v.agent ? 'Verbunden' : 'Nicht verbunden' : undefined], ['Angelegt', ago(v.created)]])}
-      <div class="row">${btn('resize', 'Größe ändern')}${on && btn('migrate', 'Auf anderen Node umziehen', { off: !v.migratable || v.migrating || S.nodes.length < 2, title: v.migratable ? '' : v.migrateReason || 'Diese VM kann nicht im laufenden Betrieb umziehen.' })}</div>
+    return [vmStatus(v), h`<div class="row">${on ? h`${btn('screen', 'Konsole', { ic: 'vm', cls: 'main' })}${btn('textcon', 'Textkonsole', { ic: 'text' })}${btn('stop', 'Herunterfahren', { ic: 'stop' })}${btn('restart', 'Neu starten', { ic: 'again' })}${v.paused ? btn('unpause', 'Fortsetzen', { ic: 'play' }) : btn('pause', 'Pausieren', { ic: 'pause' })}` : off ? btn('start', 'Starten', { ic: 'play', cls: 'main' }) : btn('kill', 'Sofort ausschalten', { ic: 'stop' })}</div>
+      ${v.message && !on && !off && h`<p class="note">${v.message}</p>`}${v.restartRequired && h`<p class="note">Eine Änderung gilt erst nach „Neu starten“.</p>`}
+      ${facts([['System', v.os || 'Unbekannt'], ['Größe', `${v.cores} ${v.cores === 1 ? 'Kern' : 'Kerne'}, ${bytes(v.memory)}`], ['Node', v.node], ['Adresse', v.ip], ['Zwischenablage', v.clipboard ? on && !v.clipboardActive ? 'Aktiv nach dem Neustart' : 'Wird abgeglichen' : 'Nicht eingerichtet'], ['Gast-Agent', on ? v.agent ? 'Verbunden' : 'Nicht verbunden' : undefined], ['Angelegt', ago(v.created)]])}
+      <div class="row">${btn('resize', 'Größe ändern')}${btn('clipboard', 'Zwischenablage')}${on && btn('migrate', 'Auf anderen Node umziehen', { off: !v.migratable || v.migrating || S.nodes.length < 2, title: v.migratable ? '' : v.migrateReason || 'Diese VM kann nicht im laufenden Betrieb umziehen.' })}</div>
       ${on && !v.migratable && h`<p class="soft small">Umzug im laufenden Betrieb geht nur, wenn alle Festplatten auf mehreren Nodes gleichzeitig nutzbar sind.</p>`}
       <section><h2>Festplatten</h2><ul class="list">${v.disks.map(d => h`<li><div><b>${d.claim}</b><br><span class="soft small">${bytes(d.size)}${d.progress !== undefined && d.phase !== 'Succeeded' ? `, Abbild lädt: ${Math.round(d.progress)} %` : ''}</span></div></li>`)}</ul></section>
       ${S.setup.snapshots && h`<section><h2>Snapshots</h2>${v.snapshots.length ? h`<ul class="list">${v.snapshots.map(s => h`<li><div><b>${s.name}</b><br>${s.error ? h`<span class="err small">${s.error}</span>` : h`<span class="soft small">${s.ready ? ago(s.created) : 'Wird erstellt'}</span>`}</div><button class="btn" data-act="restore" data-id="${s.name}" ${!off || !s.ready ? h`disabled title="Dafür muss die VM ausgeschaltet sein"` : ''}>Zurücksetzen</button><button class="btn icon bad" data-act="delSnap" data-id="${s.name}" aria-label="Snapshot ${s.name} löschen">${icon('x')}</button></li>`)}</ul>` : h`<p class="soft">Noch kein Snapshot.</p>`}<p style="margin-top:12px">${btn('snapshot', 'Snapshot anlegen')}</p></section>`}
@@ -213,22 +215,25 @@ function draw() {
   const nav = String(h`<div class="brand"><img src="icon.svg" alt="">TalosVirtManager</div>${Object.entries(VIEWS).map(([k, x]) => h`<a href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.nav || x.title}<span class="count">${x.count?.()}</span></a>`)}<div class="grow"></div>${demo ? h`<p class="foot2">Demo mit Beispieldaten</p>` : h`<button data-act="logout">${icon('out')}Abmelden</button>`}`);
   if ($('nav').dataset.k !== nav) { $('nav').dataset.k = nav; $('nav').innerHTML = nav; }
   const out = String(h`${offline && h`<p class="note bad">${offline} Angezeigt wird der letzte bekannte Stand.</p>`}${v.render()}${v.system && h`<label class="check"><input type="checkbox" id="sys" ${showSystem ? h`checked` : ''}><span>Systemdienste anzeigen</span></label>`}`);
-  if (out !== last) { const f = focusKey($('main')); last = out; $('main').innerHTML = out; put($('tools'), v.tools?.()); refocus($('main'), f); }
-  drawPanel();
+  if (out !== last) { const f = focusKey($('main')); last = out; $('main').innerHTML = out; put($('tools'), v.tools?.()); refocus($('main'), f); C.paintShots(); if (id === 'vms') C.refreshShots(); }
+  drawPanel(); C.sync();
 }
 
+const solo = /^([a-z0-9-]+)\/([a-z0-9.-]+)\/(vnc|console)$/.exec(new URLSearchParams(location.search).get('konsole') || '');
 async function load() {
-  try { S = await api('GET', '/state'); offline = false; $('login').hidden = true; $('shell').hidden = false; } catch (e) {
+  try { S = await api('GET', '/state'); offline = false; $('login').hidden = true; $('shell').hidden = Boolean(solo); } catch (e) {
     if (e.status === 401) return login();
-    offline = e.message; if (!S) { $('shell').hidden = false; put($('main'), h`<p class="note bad">${e.message}</p>`); return; }
+    offline = e.message; if (solo) { if (S) C.sync(); return; } if (!S) { $('shell').hidden = false; put($('main'), h`<p class="note bad">${e.message}</p>`); return; }
   }
+  if (solo) { document.title = `${solo[2]} – Konsole`; if (!soloOpen) { soloOpen = true; C.openConsole({ ns: solo[1], name: solo[2] }, solo[3], true); } return C.sync(); }
   draw();
 }
-let timer;
-const loop = async () => { clearTimeout(timer); if (!document.hidden && $('login').hidden) await load(); timer = setTimeout(loop, S?.vms.some(v => vmStatus(v)[0] === 'busy') ? 2500 : 5000); };
+let timer, soloOpen = false;
+const loop = async () => { clearTimeout(timer); if ((!document.hidden || !$('desk').hidden) && $('login').hidden) await load(); timer = setTimeout(loop, S?.vms.some(v => vmStatus(v)[0] === 'busy') ? 2500 : 5000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loop(); });
 
 function login() {
+  C.closeAll(); soloOpen = false;
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   if (!$('login').hidden) return;
   S = null; $('shell').hidden = true; $('login').hidden = false;
@@ -239,25 +244,6 @@ function login() {
   f.onsubmit = async e => { e.preventDefault(); const er = f.querySelector('.err'); er.hidden = true; try { await api('POST', '/login', { password: $('pw').value }); $('login').hidden = true; $('login').textContent = ''; await load(); } catch (x) { er.textContent = x.message; er.hidden = false; $('pw').select(); } };
 }
 
-// Bildschirm einer VM
-let rfb;
-async function screen(v) {
-  const d = $('screen');
-  put(d, h`<div class="sh"><b>${v.name}</b><button class="btn" id="cad">Strg+Alt+Entf</button><button class="btn" id="full">Vollbild</button><button class="btn icon" id="bye" aria-label="Schließen">${icon('x')}</button></div><div id="vnc">Verbindung wird aufgebaut …</div>`);
-  d.showModal(); $('bye').onclick = () => d.close(); $('full').onclick = () => d.requestFullscreen?.().catch(() => toast('Vollbild ist hier nicht möglich.', true));
-  if (demo) { $('vnc').textContent = `${v.name} login: _`; $('cad').onclick = () => toast('Strg+Alt+Entf gesendet'); return; }
-  try {
-    const { default: RFB } = await import('/vendor/novnc/core/rfb.js');
-    if (!d.open) return;
-    $('vnc').textContent = '';
-    rfb = new RFB($('vnc'), `${location.origin.replace(/^http/, 'ws')}/api/vnc/${v.ns}/${v.name}`, { wsProtocols: ['plain.kubevirt.io'] });
-    rfb.scaleViewport = true; rfb.background = '#000'; rfb.focus();
-    rfb.addEventListener('disconnect', e => { rfb = null; if (d.open) $('vnc').textContent = e.detail.clean ? 'Verbindung beendet.' : 'Keine Verbindung zum Bildschirm. Läuft die VM, schließe dieses Fenster und öffne es erneut.'; });
-    $('cad').onclick = () => { rfb?.sendCtrlAltDel(); rfb?.focus(); };
-  } catch (e) { $('vnc').textContent = `Der Bildschirm lässt sich nicht öffnen: ${e.message}`; }
-}
-$('screen').addEventListener('close', () => { rfb?.disconnect(); rfb = null; });
-
 const vmAct = (v, a, msg, body) => act('POST', `/vms/${v.ns}/${v.name}/${a}`, body || {}, msg);
 const nodeAct = (n, a, msg, body) => act('POST', `/nodes/${n.name}/${a}`, body || {}, msg);
 const appPath = a => `/apps/${a.kind}/${a.ns}/${a.name}`;
@@ -267,11 +253,11 @@ const ACT = {
   newVm: F.newVm, newApp: F.newApp, newVolume: F.newVolume, newService: F.newService, newIngress: F.newIngress, password: F.changePassword,
   logout: async () => { await api('POST', '/logout', {}); login(); },
   job: (_, id) => showText('Verlauf', () => S.jobs.find(j => j.id === id)?.log),
-  start: v => vmAct(v, 'start', `${v.name} startet`), pause: v => vmAct(v, 'pause', `${v.name} pausiert`), unpause: v => vmAct(v, 'unpause', `${v.name} läuft weiter`), migrate: v => vmAct(v, 'migrate', `${v.name} zieht um`), screen,
+  start: v => vmAct(v, 'start', `${v.name} startet`), pause: v => vmAct(v, 'pause', `${v.name} pausiert`), unpause: v => vmAct(v, 'unpause', `${v.name} läuft weiter`), migrate: v => vmAct(v, 'migrate', `${v.name} zieht um`), screen: v => C.openConsole(v), textcon: v => C.openConsole(v, 'console'),
   stop: v => confirm(`${v.name} herunterfahren?`, 'Das Betriebssystem wird sauber beendet. Nach drei Minuten ohne Reaktion wird die VM ausgeschaltet.', 'Herunterfahren', () => vmAct(v, 'stop', `${v.name} fährt herunter`)),
   kill: v => confirm(`${v.name} sofort ausschalten?`, 'Das wirkt wie ein gezogener Netzstecker. Ungespeicherte Daten gehen verloren.', 'Sofort ausschalten', () => vmAct(v, 'stop', `${v.name} ausgeschaltet`, { force: true })),
   restart: v => confirm(`${v.name} neu starten?`, 'Laufende Dienste in der VM sind kurz nicht erreichbar.', 'Neu starten', () => vmAct(v, 'restart', `${v.name} startet neu`)),
-  resize: F.resizeVm, snapshot: F.snapshotVm,
+  resize: F.resizeVm, clipboard: F.clipboardVm, snapshot: F.snapshotVm,
   restore: (v, id) => confirm(`${v.name} zurücksetzen?`, `Die Festplatten werden auf den Stand von „${id}“ gebracht. Alles, was danach geändert wurde, geht verloren.`, 'Zurücksetzen', () => vmAct(v, 'restore', 'VM wird zurückgesetzt', { snapshot: id })),
   delSnap: (v, id) => confirm('Snapshot löschen?', `„${id}“ wird endgültig gelöscht. Die VM bleibt unverändert.`, 'Snapshot löschen', () => act('DELETE', `/snapshots/${v.ns}/${id}`, null, 'Snapshot gelöscht')),
   delVm: v => confirm(`${v.name} löschen?`, 'Die VM wird endgültig gelöscht, samt ihren Festplatten und allen Daten darauf.', 'VM löschen', b => act('DELETE', `/vms/${v.ns}/${v.name}${b.keep ? '?keepDisks=1' : ''}`, null, `${v.name} wird gelöscht`), { typed: v.name, extra: v.status === 'Stopped' && h`<label class="check"><input type="checkbox" name="keep"><span>Festplatten behalten<small>Sie bleiben unter „Speicher“ erhalten.</small></span></label>` }),
@@ -312,4 +298,5 @@ document.addEventListener('change', e => { if (e.target.id === 'sys') { showSyst
 $('search').addEventListener('input', draw);
 addEventListener('hashchange', () => { if ($('panel').open) $('panel').close(); draw(); });
 F.connect(() => S, load);
+C.setup({ find: (ns, name) => S?.vms.find(v => v.ns === ns && v.name === name), busyText: v => vmStatus(v)[1], run: (a, v) => Promise.resolve(ACT[a](v)).catch(x => toast(x.message, true)) });
 loop();

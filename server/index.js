@@ -7,11 +7,13 @@ import * as auth from './auth.js';
 import { routes } from './actions.js';
 import { invalidate } from './state.js';
 import { reconcile } from './jobs.js';
-import { options, rawRequest, virtSub } from './k8s.js';
+import { upgrade } from './console.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const WEB = path.join(root, 'web'), NOVNC = path.join(root, 'node_modules/@novnc/novnc');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
+const WEB = path.join(root, 'web'), MODULES = path.join(root, 'node_modules');
+// Nur diese Bibliotheken sind von außen lesbar.
+const VENDOR = { novnc: '@novnc/novnc', xterm: '@xterm/xterm', 'xterm-fit': '@xterm/addon-fit', 'xterm-search': '@xterm/addon-search' };
+const TYPES = { '.mjs': 'text/javascript; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml' };
 const log = o => console.log(JSON.stringify({ time: new Date().toISOString(), ...o }));
 
 const table = Object.entries(routes).map(([key, fn]) => {
@@ -32,8 +34,10 @@ async function readBody(req) {
   return b;
 }
 async function asset(pathname, res) {
-  const vendor = pathname.startsWith('/vendor/novnc/'), base = vendor ? NOVNC : WEB;
-  const file = path.normalize(path.join(base, vendor ? pathname.slice(14) : pathname === '/' ? 'index.html' : pathname));
+  const vendor = /^\/vendor\/([a-z-]+)\/(.+)$/.exec(pathname);
+  if (vendor && !Object.hasOwn(VENDOR, vendor[1])) return send(res, 404, { error: 'Nicht gefunden.' });
+  const base = vendor ? path.join(MODULES, VENDOR[vendor[1]]) : WEB;
+  const file = path.normalize(path.join(base, vendor ? vendor[2] : pathname === '/' ? 'index.html' : pathname));
   if (!file.startsWith(base + path.sep) || !TYPES[path.extname(file)]) return send(res, 404, { error: 'Nicht gefunden.' });
   try {
     const data = await fs.readFile(file);
@@ -72,6 +76,7 @@ async function handle(req, res) {
     const body = req.method === 'GET' ? {} : await readBody(req);
     const out = await r.fn(p, body, u.searchParams);
     if (req.method !== 'GET') { invalidate(); log({ event: 'action', method: req.method, path: u.pathname, ip }); }
+    if (Buffer.isBuffer(out)) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return res.end(out); }
     return send(res, 200, out ?? {});
   }
   send(res, 404, { error: 'Nicht gefunden.' });
@@ -86,36 +91,6 @@ function onRequest(req, res) {
   });
 }
 
-// Bildschirm einer VM: WebSocket unverändert zur KubeVirt-API durchreichen.
-function onUpgrade(req, socket, head) {
-  const deny = s => socket.end(`HTTP/1.1 ${s}\r\nConnection: close\r\n\r\n`);
-  socket.on('error', () => {});
-  const m = /^\/api\/vnc\/([a-z0-9-]+)\/([a-z0-9.-]+)$/.exec(req.url);
-  if (!m) return deny('404 Not Found');
-  let origin; try { origin = new URL(req.headers.origin).host; } catch { /* fehlt */ }
-  if (!auth.valid(req) || origin !== req.headers.host) return deny('403 Forbidden');
-  const h = req.headers;
-  const up = rawRequest({
-    ...options('GET', virtSub('virtualmachineinstances', m[1], m[2], 'vnc'), {
-      connection: 'Upgrade', upgrade: 'websocket', 'sec-websocket-version': h['sec-websocket-version'], 'sec-websocket-key': h['sec-websocket-key'],
-      ...(h['sec-websocket-protocol'] && { 'sec-websocket-protocol': h['sec-websocket-protocol'] }),
-    }),
-  });
-  up.on('upgrade', (r, remote, first) => {
-    const pass = ['sec-websocket-accept', 'sec-websocket-protocol'].filter(k => r.headers[k]).map(k => `${k}: ${r.headers[k]}\r\n`).join('');
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n${pass}\r\n`);
-    if (first.length) socket.write(first);
-    if (head.length) remote.write(head);
-    socket.setTimeout(0); remote.setTimeout(0);
-    remote.on('error', () => socket.destroy()); socket.on('close', () => remote.destroy()); remote.on('close', () => socket.destroy());
-    socket.pipe(remote).pipe(socket);
-    log({ event: 'console', vm: `${m[1]}/${m[2]}` });
-  });
-  up.on('response', r => { r.resume(); deny(`${r.statusCode} Error`); });
-  up.on('error', () => deny('502 Bad Gateway'));
-  up.end();
-}
-
 for (let i = 1; ; i++) {
   try { await auth.init(); break; } catch (e) {
     log({ event: 'start', message: e.message, attempt: i });
@@ -125,7 +100,7 @@ for (let i = 1; ; i++) {
 }
 const plain = process.env.INSECURE_HTTP === '1';
 const srv = plain ? http.createServer(onRequest) : https.createServer({ ...auth.tls(), minVersion: 'TLSv1.2' }, onRequest);
-srv.on('upgrade', onUpgrade);
+srv.on('upgrade', (req, socket, head) => upgrade(req, socket, head, log));
 const port = Number(process.env.PORT || 8443);
 srv.listen(port, () => log({ event: 'ready', port, tls: !plain }));
 const tick = () => reconcile().catch(e => log({ event: 'reconcile', message: e.message }));

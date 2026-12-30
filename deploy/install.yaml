@@ -24,6 +24,9 @@ rules:
   - { apiGroups: [""], resources: [persistentvolumeclaims, services], verbs: [get, list, create, patch, delete] }
   # Secrets nur schreiben (cloud-init), nicht lesen.
   - { apiGroups: [""], resources: [secrets], verbs: [create, patch, delete] }
+  # Hook für die Zwischenablage, nur schreibend.
+  - { apiGroups: [""], resources: [configmaps], verbs: [create, patch] }
+  - { apiGroups: [kubevirt.io], resources: [kubevirts], verbs: [list] }
   - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [get, list, create, patch, delete] }
   - { apiGroups: [networking.k8s.io], resources: [ingresses], verbs: [get, list, create, patch, delete] }
   - { apiGroups: [networking.k8s.io], resources: [ingressclasses], verbs: [list] }
@@ -34,7 +37,7 @@ rules:
   - { apiGroups: [kubevirt.io], resources: [virtualmachineinstances], verbs: [get, list] }
   - { apiGroups: [kubevirt.io], resources: [virtualmachineinstancemigrations], verbs: [list, create] }
   - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachines/start, virtualmachines/stop, virtualmachines/restart, virtualmachineinstances/pause, virtualmachineinstances/unpause], verbs: [update] }
-  - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachineinstances/vnc], verbs: [get] }
+  - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachineinstances/vnc, virtualmachineinstances/vnc/screenshot, virtualmachineinstances/console], verbs: [get] }
   - { apiGroups: [cdi.kubevirt.io], resources: [datavolumes], verbs: [get, list] }
   - { apiGroups: [snapshot.kubevirt.io], resources: [virtualmachinesnapshots, virtualmachinerestores], verbs: [get, list, create, delete] }
   - { apiGroups: [talos.dev], resources: [serviceaccounts], verbs: [list] }

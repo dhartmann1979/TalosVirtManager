@@ -2,6 +2,11 @@
 export const demo = 'demo' in document.documentElement.dataset || new URLSearchParams(location.search).has('demo');
 const fake = demo && import('./demo.js');
 
+/** Vorschaubild des Bildschirms einer VM. */
+export async function blob(path) {
+  if (demo) { const [, , ns, name] = path.split('/'); return (await import('./demo-screen.js')).shot(ns, name); }
+  const r = await fetch(`/api${path}`); if (!r.ok) throw new Error(`Fehler ${r.status}`); return r.blob();
+}
 export async function api(method, path, body) {
   if (demo) return structuredClone(await (await fake).handle(method, path, body || {}));
   let r;

@@ -2,6 +2,29 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Grafische Oberflächen und Zwischenablage (30.12.2026, Version 0.3.0)
+
+- **KubeVirt 1.10 hat kein Feld für die Zwischenablage über VNC.** QEMU kann es mit `qemu-vdagent`. Der Kanal kommt deshalb über einen Sidecar-Hook in die VM-Definition: Annotation `hooks.kubevirt.io/hookSidecars` an der VM-Vorlage, Skript in der ConfigMap `talosvirtmanager-clipboard` im Bereich der VM. Fremde Hooks an der VM bleiben erhalten.
+- Nötig ist das Feature-Gate `Sidecar` (Alpha). Der Installer schaltet es ein und ergänzt nur die vorhandene Liste. Folge: Wer VMs anlegen darf, kann eigene Container neben einer VM starten.
+- **Live-Migration:** QEMU blockiert sie mit `qemu-vdagent` bis einschließlich 10.0, ab 10.1 geht sie (am QEMU-Quellcode geprüft).
+- In der VM muss `spice-vdagent` laufen. Nur Text. Unter Wayland unzuverlässig, deshalb schaltet die GNOME-Vorlage auf Xorg.
+- Browser geben die Zwischenablage nur bei Fokus und mit Erlaubnis frei. Strg+V übergibt erst den Text und sendet dann die Taste. Für alles gibt es auch einen Weg von Hand.
+- Desktop-VMs: Ubuntu und Debian mit Xfce oder GNOME, Installation über cloud-init. Debian nutzt dafür das `generic`-Abbild, weil `genericcloud` keine Grafiktreiber hat, Ubuntu bekommt aus demselben Grund `linux-generic`.
+- Alle neuen VMs haben ein USB-Tablet als Zeigegerät, sonst laufen die Mauszeiger auseinander.
+- **Geprüft:** Hook-Ergebnis mit libvirt 10 in QEMU-Optionen übersetzt, Abgleich in beide Richtungen mit Browser, App und einer echten Xorg-VM. **Noch nicht geprüft:** der Hook in einem echten KubeVirt, die Desktop-Installation über cloud-init, Windows.
+
+## Konsole (30.12.2026, Version 0.3.0)
+
+Ziel des Nutzers: besser als bei jedem anderen. Umgesetzt in `server/console.js`, `web/js/console.js`, `web/js/keys.js`.
+- **Bild (VNC) und Text (serielle Schnittstelle)** je VM, mehrere VMs als Reiter oder nebeneinander. Minimiert laufen sie weiter, eigenes Browserfenster über `?konsole=bereich/name/vnc`.
+- **Text eintippen** wandelt Zeichen in Tasten der gewählten Belegung um, samt AltGr und Tottasten. Tabellen in `web/js/layouts.js`, erzeugt mit `tools/tastatur.py` aus den XKB-Daten. Neue Belegungen dort ergänzen, nie von Hand.
+- **Rückblick:** jede Sekunde ein Bild bei sichtbarer Änderung, höchstens 240, nur im Arbeitsspeicher des Browsers.
+- **Wiederverbinden** läuft immer mit `keep=1` (KubeVirt: `preserveSession=true`) und verdrängt niemanden. Nur „Hier übernehmen“ tut das. So verdrängen sich zwei Fenster nie endlos gegenseitig. Für die Textkonsole kennt KubeVirt diesen Schutz nicht, den übernimmt der Server selbst.
+- **Eigene Close-Codes:** 4001 belegt, 4002 übernommen, 4004 nicht verfügbar. Der Browser erfährt bei abgelehnten WebSockets sonst keinen Grund.
+- **Vorschaubilder** kommen aus der KubeVirt-Funktion `vnc/screenshot`, höchstens alle vier Sekunden je VM. Sie stören eine offene Konsole nicht.
+- Geprüft gegen eine echte QEMU-VM mit deutscher Tastatur. `´` und `€` macht die Linux-Textkonsole im Gast selbst zu `'` und `¤`.
+- `fetch` auf `blob:`-Adressen verbietet die CSP. Blobs deshalb direkt behalten.
+
 ## Gestaltung (30.12.2026, Version 0.2.0)
 
 Auf Wunsch des Nutzers moderner und hübscher. Leitidee: Die Übersicht ist eine dunkle Bühne, auf der jeder Node als Einschub mit seinen VMs und Apps erscheint. Alles andere bleibt ruhig: weiße Karten auf Pearl, große Radien, Status als Plakette.
