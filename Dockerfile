@@ -1,4 +1,4 @@
-FROM node:24-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && find node_modules -name '*.map' -delete
@@ -14,7 +14,7 @@ RUN case "$TARGETARCH" in \
  && wget -q -O /talosctl "https://github.com/siderolabs/talos/releases/download/${TALOS_VERSION}/talosctl-linux-${TARGETARCH}" \
  && echo "$sum  /talosctl" | sha256sum -c - && chmod 0755 /talosctl
 
-FROM node:24-alpine
+FROM node:26-alpine
 LABEL org.opencontainers.image.source=https://github.com/dhartmann1979/TalosVirtManager
 WORKDIR /app
 ENV NODE_ENV=production
