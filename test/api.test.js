@@ -56,11 +56,14 @@ before(async () => {
 
   // Vorgeschalteter Proxy: beantwortet die KubeVirt-Unterressourcen, alles andere geht zum echten API-Server.
   const front = http.createServer((q, s) => {
-    if (q.url.startsWith('/apis/subresources.kubevirt.io')) { calls.push(`${q.method} ${q.url}`); s.end(q.url.endsWith('/screenshot') ? Buffer.from('89504e470d0a1a0a00', 'hex') : '{}'); return; }
+    if (q.url.startsWith('/apis/subresources.kubevirt.io')) {
+      if (!/\*\/\*/.test(q.headers.accept || '*/*')) { s.statusCode = 406; s.end('406: Not Acceptable'); return; } // wie das echte KubeVirt
+      calls.push(`${q.method} ${q.url}`); s.end(q.url.endsWith('/screenshot') ? Buffer.from('89504e470d0a1a0a00', 'hex') : '{}'); return; }
     q.pipe(https.request({ host: '127.0.0.1', port: API, method: q.method, path: q.url, headers: q.headers, rejectUnauthorized: false }, r => { s.writeHead(r.statusCode, r.headers); r.pipe(s); }));
   });
   front.on('upgrade', (q, sock) => {
     calls.push(`UPGRADE ${q.url} ${q.headers['sec-websocket-protocol']}`);
+    if (!/\*\/\*/.test(q.headers.accept || '*/*')) { sock.end('HTTP/1.1 406 Not Acceptable\r\nContent-Length: 0\r\n\r\n'); return; }
     if (q.url.includes('/besetzt/')) { sock.end('HTTP/1.1 503 Service Unavailable\r\nContent-Length: 38\r\n\r\nActive VNC connection. Request denied.'); return; }
     const accept = crypto.createHash('sha1').update(`${q.headers['sec-websocket-key']}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
     sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\nSec-WebSocket-Protocol: plain.kubevirt.io\r\n\r\n`);

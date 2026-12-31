@@ -31,7 +31,8 @@ const agent = new lib.Agent({ keepAlive: true, maxSockets: 40, ...(ca && { ca })
 export function options(method, path, headers = {}) {
   return {
     method, path, host: server.hostname.replace(/^\[|\]$/g, ''), port: server.port || (lib === https ? 443 : 80), agent,
-    headers: { authorization: `Bearer ${auth()}`, accept: 'application/json', ...headers },
+    // KubeVirt nennt für Konsole, Start, Stopp und Co. kein Antwortformat und lehnt alles außer */* mit 406 ab.
+    headers: { authorization: `Bearer ${auth()}`, accept: path.startsWith('/apis/subresources.kubevirt.io/') ? '*/*' : 'application/json', ...headers },
   };
 }
 export const rawRequest = opts => lib.request(opts);

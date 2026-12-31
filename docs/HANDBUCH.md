@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.7.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.7.1. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -510,6 +510,7 @@ VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
 | VM meldet „Kein passender Node frei“ | Zu wenig freier Arbeitsspeicher, gesperrte Nodes oder fehlende Hardware-Virtualisierung |
 | Umzug ist ausgegraut | Eine Festplatte ist nur von einem Node aus nutzbar. Beim Anlegen „Auf mehreren Nodes gleichzeitig nutzbar“ wählen |
 | Umzug scheitert bei eingerichteter Zwischenablage | Braucht QEMU ab 10.1 in deinem KubeVirt. Sonst die Zwischenablage für diese VM entfernen und sie neu starten |
+| Konsole, Starten oder Herunterfahren melden „406“ | Fehler in den Versionen bis 0.7.0. [Aktualisieren](#14-aktualisieren-und-entfernen) behebt ihn |
 | Konsole zeigt „Woanders offen“ | Eine andere Sitzung nutzt sie. **Hier übernehmen** trennt die andere |
 | Sonderzeichen sind vertauscht | Unter **Text eintippen** die Tastatur wählen, die in der VM eingestellt ist |
 | Zwischenablage reagiert nicht | VM über die App neu gestartet? `spice-vdagent` installiert und neu angemeldet? Unter Linux eine Xorg-Sitzung statt Wayland wählen |

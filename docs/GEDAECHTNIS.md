@@ -2,6 +2,15 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Fehler 406 bei Konsole und VM-Aktionen (31.12.2026, Version 0.7.1)
+
+Vom Nutzer auf einem echten Cluster gemeldet, betraf alle Versionen bis 0.7.0.
+
+- **Ursache:** KubeVirt nennt für `console`, `vnc`, `vnc/screenshot`, `start`, `stop`, `restart`, `pause`, `unpause`, `freeze` und `unfreeze` kein Antwortformat. Die Bibliothek go-restful lehnt dann jeden Aufruf ohne `Accept: */*` mit 406 ab. Die App schickte `application/json`.
+- **Behebung:** Alle Aufrufe an `subresources.kubevirt.io` senden `*/*` (`options` in `server/k8s.js`).
+- **Lehre:** Das nachgestellte KubeVirt im Test nahm alles an. Es lehnt jetzt ab wie das echte. Zusätzlich einmal gegen das echte go-restful geprüft.
+- Nebenbei: Scheitert das Anhalten der Dateisysteme beim Backup, steht der Grund jetzt im Verlauf, statt wie ein fehlender Gast-Agent auszusehen.
+
 ## Neues Design (30.12.2026, Version 0.7.0)
 
 Auftrag des Nutzers: optisch an einem Bild von Virtualizor orientieren und nachsehen, wie andere Oberflächen Dinge lösen. **Ersetzt die Gestaltung aus 0.2.0.**

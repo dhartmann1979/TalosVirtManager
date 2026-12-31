@@ -221,8 +221,8 @@ async function save(item, by, me, log, job) {
   try {
     // Mit Gast-Agent hält das System kurz inne und schreibt alles weg. Der Schutz löst sich nach einer Minute von selbst.
     const agent = vmi?.status?.phase === 'Running' && vmi.status.conditions?.some(c => c.type === 'AgentConnected' && c.status === 'True') && !vmi.status.conditions.some(c => c.type === 'Paused' && c.status === 'True');
-    let frozen = false; if (agent) frozen = await put(virtSub('virtualmachineinstances', ns, name, 'freeze'), { unfreezeTimeout: '1m0s' }).then(() => true, () => false);
-    if (vmi) log(frozen ? 'Dateisysteme sind kurz angehalten, der Stand ist sauber.' : 'Ohne Gast-Agent entspricht der Stand dem nach einem Stromausfall.');
+    let frozen = false; if (agent) frozen = await put(virtSub('virtualmachineinstances', ns, name, 'freeze'), { unfreezeTimeout: '1m0s' }).then(() => true, e => { log(`Anhalten der Dateisysteme abgelehnt: ${e.message}`); return false; });
+    if (vmi) log(frozen ? 'Dateisysteme sind kurz angehalten, der Stand ist sauber.' : agent ? 'Der Stand entspricht dem nach einem Stromausfall.' : 'Ohne Gast-Agent entspricht der Stand dem nach einem Stromausfall.');
     const ready = async ms => { const todo = new Set(parts.map(p => p.name)); for (const end = Date.now() + ms; todo.size && Date.now() < end; await wait(1000)) for (const n of todo) { const s = await get(lh('snapshots', n)); if (s.status?.error) throw new Error(`Snapshot: ${s.status.error}`); if (s.status?.creationTime) todo.delete(n); } return !todo.size; };
     let ok;
     try {
