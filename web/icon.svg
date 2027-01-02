@@ -1,1 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#1b2039"/><rect x="6" y="8" width="20" height="6" rx="1.5" fill="#4a86ff"/><rect x="6" y="18" width="9" height="6" rx="1.5" fill="#ffffff"/><rect x="17" y="18" width="9" height="6" rx="1.5" fill="#1fcf9b"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="TalosVirtManager">
+<defs><linearGradient id="deep" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0c1547"/><stop offset="0.5" stop-color="#070a24"/><stop offset="1" stop-color="#1d0a45"/></linearGradient>
+<linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5fe3ff"/><stop offset="0.45" stop-color="#2f7dff"/><stop offset="1" stop-color="#d43cff"/></linearGradient>
+<linearGradient id="ice" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#f1f8ff"/><stop offset="1" stop-color="#8fcdfb"/></linearGradient>
+<linearGradient id="neon" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#46d4ff"/><stop offset="0.55" stop-color="#5b7bff"/><stop offset="1" stop-color="#d64bff"/></linearGradient>
+<radialGradient id="planet" cx="0.36" cy="0.3" r="0.8"><stop offset="0" stop-color="#8fe2ff"/><stop offset="0.35" stop-color="#2f86f2"/><stop offset="0.8" stop-color="#12307f"/><stop offset="1" stop-color="#0a1450"/></radialGradient>
+<radialGradient id="halo"><stop offset="0.55" stop-color="#3aa0ff" stop-opacity="0.65"/><stop offset="0.75" stop-color="#3a6bff" stop-opacity="0.22"/><stop offset="1" stop-color="#3a6bff" stop-opacity="0"/></radialGradient>
+<radialGradient id="pink"><stop offset="0" stop-color="#e64bff" stop-opacity="0.75"/><stop offset="1" stop-color="#e64bff" stop-opacity="0"/></radialGradient></defs>
+<path d="M100 8H412L504 100V412L412 504H100L8 412V100z" fill="url(#deep)"/><circle cx="290" cy="250" r="176" fill="url(#planet)" opacity="0.85"/>
+<path d="M106 22H406L490 106V406L406 490H106L22 406V106z" fill="none" stroke="url(#edge)" stroke-width="30"/><g transform="translate(28 -12) scale(2.9)"><path d="M28 21.500L153 21.500L135.500 41H95C90 41 86.700 43.500 85.800 48.500L70.300 133L40 163.500L61.500 48C62.400 43.500 60.500 41 56.500 41H13.500z" fill="#050720" stroke="#050720" stroke-width="12" stroke-linejoin="round"/><path d="M28 21.500L153 21.500L135.500 41H95C90 41 86.700 43.500 85.800 48.500L70.300 133L40 163.500L61.500 48C62.400 43.500 60.500 41 56.500 41H13.500z" fill="url(#ice)"/></g>
+<path d="M140 392H404V420L380 444H116V416z" fill="#46d4ff" stroke="#050720" stroke-width="14"/>
+</svg>

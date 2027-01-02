@@ -7,20 +7,46 @@ export const h = (s, ...v) => new Raw(s.reduce((a, t, i) => a + part(v[i - 1]) +
 export const $ = id => document.getElementById(id);
 export const put = (el, x) => { el.innerHTML = part(x); };
 
-const P = {
-  external: '<path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>', more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
-  home: '<rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="8" height="6"/><rect x="15" y="14" width="6" height="6"/>',
-  vm: '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/>', app: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
-  node: '<rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><path d="M7 7.5h.01M7 16.5h.01"/>',
-  drive: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 14h6M17 14h.01"/>', disk: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
-  net: '<circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12M5 16.5V12h14v4.5"/>',
-  setup: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
-  out: '<path d="M14 4H5v16h9M10 12h11M17 8l4 4-4 4"/>', plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6 6 18"/>',
-  clip: '<rect x="5" y="5" width="14" height="16" rx="2"/><path d="M9 5V3h6v2M9 11h6M9 15h4"/>', cam: '<path d="M4 8h4l1.5-3h5L16 8h4v11H4z"/><circle cx="12" cy="13" r="3.2"/>', keys: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7.5 14h9"/>', paste: '<path d="M5 5h14M12 5v14M9 19h6"/>',
-  safe: '<path d="M12 3 5 5.8v5.7c0 4.3 2.9 7.6 7 9.5 4.1-1.9 7-5.2 7-9.5V5.8z"/><path d="M12 15.5v-6M9.3 12 12 9.3l2.7 2.7"/>',
-  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.500 2h-15zM10 20.500h4"/>', tasks: '<path d="M4 6l1.500 1.500L8 5M4 12l1.500 1.500L8 11M4 18l1.500 1.500L8 17M12 6.500h8M12 12.500h8M12 18.500h8"/>', sun: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600 7 7M17 17l1.400 1.400M18.400 5.600 17 7M7 17l-1.400 1.400"/>', moon: '<path d="M19.500 14.500A8 8 0 1 1 9.500 4.500a6.500 6.500 0 0 0 10 10z"/>', user: '<circle cx="12" cy="8" r="3.800"/><path d="M4.500 20c.8-3.700 3.800-5.500 7.500-5.500s6.700 1.800 7.500 5.500"/>', chipset: '<rect x="7" y="7" width="10" height="10" rx="1.500"/><path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4"/>', ram: '<rect x="3" y="7" width="18" height="9" rx="1"/><path d="M7 10v3M11 10v3M15 10v3M6 19v-3M12 19v-3M18 19v-3"/>',
-  back: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.8"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/>', win: '<path d="M10 5H4v15h15v-6M14 4h6v6M20 4l-9 9"/>', min: '<path d="m6 10 6 6 6-6"/>', split: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M12 5v14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>', text: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m7 9 3 3-3 3M13 15h4"/>',
-  play: '<path d="M7 4.5v15l12-7.5z"/>', stop: '<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>', again: '<path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/>', pause: '<path d="M8 5v14M16 5v14"/>',
+// Das kantige Icon-Set von Tafkardarso: Striche auf einem 24er-Raster und je eine halb durchsichtige Fläche.
+export const ICONS = {
+  external: ['M14 4h6v6 M20 4l-9 9 M19 14v4l-2 2H4V7l2-2h5', 'M4 7l2-2h5v8l3 1.500V20H4z'],
+  trash: ['M4 6.500h16 M9 6.500v-3h6v3 M6 6.500l1 14.500h10l1-14.500 M10 10.500V17 M14 10.500V17', 'M6 6.500l1 14.500h10l1-14.500z'],
+  more: ['M4 11h2v2H4z M11 11h2v2h-2z M18 11h2v2h-2z', 'M4 11h2v2H4z M11 11h2v2h-2z M18 11h2v2h-2z'],
+  home: ['M3 11.500L12 3.500l9 8 M5.500 10v10.500h13V10 M10 20.500v-6l1.500-1.500h1l1.500 1.500v6', 'M5.500 10L12 4.500l6.500 5.500v10.500H14v-6L12.500 13h-1L10 14.500v6H5.500z'],
+  vm: ['M3 4.500h18v10l-2 2H3z M12 16.500v4 M7.500 20.500h9', 'M3 4.500h18v10l-2 2H3z'],
+  app: ['M12 3l8 4.500v9L12 21l-8-4.500v-9z M4 7.500l8 4.500 8-4.500 M12 12v9', 'M12 12l8-4.500v9L12 21z'],
+  node: ['M3 4h18v5l-2 2H3z M3 13h18v5l-2 2H3z M6 7.500h3 M6 16.500h3', 'M3 4h18v5l-2 2H3z'],
+  drive: ['M4 6h17v10l-2 2H3V7z M7 14h6 M16 14h2', 'M4 6h17v10l-2 2H3V7z'],
+  disk: ['M7 3.500h10l3 2.500-3 2.500H7L4 6z M4 6v12l3 2.500h10l3-2.500V6 M4 12l3 2.500h10l3-2.500', 'M7 3.500h10l3 2.500-3 2.500H7L4 6z'],
+  net: ['M9.500 3h5v5h-5z M2.500 16h5v5h-5z M16.500 16h5v5h-5z M12 8v4 M5 16v-4h14v4', 'M9.500 3h5v5h-5z M2.500 16h5v5h-5z M16.500 16h5v5h-5z'],
+  setup: ['M3 7h8 M16 7h5 M3 17h4 M12 17h9 M11 4h5v6h-5z M7 14h5v6H7z', 'M11 4h5v6h-5z M7 14h5v6H7z'],
+  out: ['M14 4H5v16h9 M10 12h11 M17 8l4 4-4 4', 'M5 4h5v16H5z'],
+  plus: ['M12 5v14 M5 12h14', ''],
+  x: ['M6 6l12 12 M18 6L6 18', ''],
+  clip: ['M8.500 4.500H5v14l2 2.500h12V4.500h-3.500 M9 3h6v3.500H9z M9 11.500h6 M9 15.500h4', 'M9 3h6v3.500H9z'],
+  cam: ['M4 8h4l1.500-3h5L16 8h4v9l-2 2H4z M10 10.500h4l1.500 1.500v2.500L14 16h-4l-1.500-1.500V12z', 'M10 10.500h4l1.500 1.500v2.500L14 16h-4l-1.500-1.500V12z'],
+  keys: ['M4 6h17v10l-2 2H3V7z M6 10h2 M10 10h2 M14 10h2 M17.500 10h1.500 M7 14h9', 'M4 6h17v10l-2 2H3V7z'],
+  paste: ['M5 5h14 M12 5v14 M9 19h6', ''],
+  safe: ['M12 3L5 6v7l3 5 4 3 4-3 3-5V6z M12 15.500v-6 M9.500 12L12 9.500l2.500 2.500', 'M12 3L5 6v7l3 5 4 3 4-3 3-5V6z'],
+  bell: ['M6 17v-7l3.500-5.500h5L18 10v7l2 2.500H4z M10 21.500h4', 'M6 17v-7l3.500-5.500h5L18 10v7z'],
+  tasks: ['M4 6l1.500 1.500L8.500 4.500 M4 12l1.500 1.500 3-3 M4 18l1.500 1.500 3-3 M12 6.500h8 M12 12.500h8 M12 18.500h8', ''],
+  sun: ['M10 8h4l2 2v4l-2 2h-4l-2-2v-4z M12 3v2 M12 19v2 M3 12h2 M19 12h2 M5.500 5.500L7 7 M17 17l1.500 1.500 M18.500 5.500L17 7 M7 17l-1.500 1.500', 'M10 8h4l2 2v4l-2 2h-4l-2-2v-4z'],
+  moon: ['M10 3L5 7.500v8l5 5h6l5-4-7-2-4-5.500z', 'M10 3L5 7.500v8l5 5h6l5-4-7-2-4-5.500z'],
+  user: ['M10 4h4l2 2v4l-2 2h-4l-2-2V6z M4.500 20v-2l3-3h9l3 3v2', 'M10 4h4l2 2v4l-2 2h-4l-2-2V6z'],
+  chipset: ['M7 7h10v8l-2 2H7z M10 3v4 M14 3v4 M10 17v4 M14 17v4 M3 10h4 M3 14h4 M17 10h4 M17 14h4', 'M7 7h10v8l-2 2H7z'],
+  ram: ['M3 7h18v7l-2 2H3z M7 10v3 M11 10v3 M15 10v3 M6 19v-3 M12 19v-3 M18 19v-3', 'M3 7h18v7l-2 2H3z'],
+  back: ['M4 11l3-5.500h9l4 6.500-3.500 7h-8L6 16 M4 4v7h6.500 M12 8.500V13l3 1.500', ''],
+  full: ['M4 9V4h5 M20 9V4h-5 M4 15v5h5 M20 15v5h-5', ''],
+  fit: ['M4 5h16v12l-2 2H4z M8 12h8 M10 9.500L7.500 12l2.500 2.500 M14 9.500l2.500 2.500-2.500 2.500', ''],
+  win: ['M10 5H4v15h13l2-2v-4 M14 4h6v6 M20 4l-9 9', ''],
+  min: ['M6 10l6 6 6-6', ''],
+  split: ['M3 5h18v12l-2 2H3z M12 5v14', 'M3 5h9v14H3z'],
+  search: ['M8.500 5h5l3 3v5l-3 3h-5l-3-3V8z M15 15l5 5', 'M8.500 5h5l3 3v5l-3 3h-5l-3-3V8z'],
+  text: ['M3 4h18v14l-2 2H3z M7 9l3 3-3 3 M13 15h4', ''],
+  play: ['M7 4.500v15l12-7.500z', 'M7 4.500v15l12-7.500z'],
+  stop: ['M12 3v9 M8 6L5 10v5l4 5h6l4-5v-5l-3-4', ''],
+  again: ['M20 12l-3 7H8l-4-7 3-6h9l4 4 M20 4v6h-6', ''],
+  pause: ['M7 5h3v14H7z M14 5h3v14h-3z', 'M7 5h3v14H7z M14 5h3v14h-3z'],
 };
 // Logos aus der Bibliothek Simple Icons. Was dort fehlt (etwa Windows), zeigt ein Kürzel.
 const noLogo = new Set();
@@ -29,7 +55,7 @@ const logo = file => noLogo.has(file) ? '' : `<img data-logo="${file}" src="${fi
 const OS = [[/cachyos/i, 'Ca', '#0a7d6c', 'cachyos'], [/linux mint/i, 'Mi', '#3f7d2a', 'linuxmint'], [/opensuse/i, 'Su', '#3c7a10', 'opensuse'], [/kali/i, 'Ka', '#27507f', 'kalilinux'], [/freebsd/i, 'Bs', '#a01d21', 'freebsd'], [/paperless.?ai/i, 'PA', '#2f6d4a', ''], [/paperless/i, 'Pl', '#17541f', 'paperlessngx'], [/stirling/i, 'SP', '#a33b2b', ''], [/wiki\.?js/i, 'Wj', '#1769aa', 'wikidotjs'], [/trilium/i, 'Tr', '#3b5b78', 'trilium'], [/mealie/i, 'Me', '#b7641c', 'mealie'], [/actual/i, 'Ac', '#5a3fb0', 'actualbudget'], [/plex/i, 'Px', '#a06c00', 'plex'], [/emby/i, 'Em', '#2e7d32', 'emby'], [/photoprism/i, 'Pp', '#5b4a9e', ''], [/navidrome/i, 'Nd', '#1f5fa8', ''], [/audiobookshelf/i, 'Ab', '#6d4c33', 'audiobookshelf'], [/calibre/i, 'Cw', '#45624a', 'calibreweb'], [/tautulli/i, 'Ta', '#8a5a00', ''], [/seerr/i, 'Se', '#5146a8', ''], [/sonarr/i, 'So', '#1d6f99', 'sonarr'], [/radarr/i, 'Ra', '#8a6d00', 'radarr'], [/lidarr/i, 'Li', '#1f7a55', ''], [/prowlarr/i, 'Pr', '#a14a00', ''], [/bazarr/i, 'Bz', '#6a3f8f', ''], [/qbittorrent/i, 'Qb', '#2f67ba', 'qbittorrent'], [/sabnzbd/i, 'Sb', '#8a6400', ''], [/syncthing/i, 'St', '#0877a8', 'syncthing'], [/file.?browser/i, 'Fb', '#1c63b0', ''], [/freshrss/i, 'Fr', '#0a5f99', 'freshrss'], [/prometheus/i, 'Pm', '#b03a20', 'prometheus'], [/influx/i, 'In', '#262262', 'influxdb'], [/adguard/i, 'Ag', '#2f7d46', 'adguard'], [/proxy.?manager/i, 'Pm', '#a8481e', 'nginxproxymanager'], [/unifi/i, 'Un', '#0559c9', 'ubiquiti'], [/node.?red/i, 'Nr', '#8f0000', 'nodered'], [/mosquitto/i, 'Mq', '#3c5280', 'eclipsemosquitto'], [/n8n/i, 'n8', '#b83a5c', 'n8n'], [/open.?webui/i, 'Ow', '#333a45', ''], [/ollama/i, 'Ol', '#2b2b2b', 'ollama'], [/code.?server/i, 'Cs', '#0065a9', 'coder'], [/mongo/i, 'Mo', '#1a6b3c', 'mongodb'], [/redis/i, 'Rd', '#a52a20', 'redis'], [/ubuntu/i, 'Ub', '#c2491d', 'ubuntu'], [/debian/i, 'Db', '#a8155a', 'debian'], [/alma/i, 'Am', '#1d5fa8', 'almalinux'], [/rocky/i, 'Ro', '#12785a', 'rockylinux'], [/fedora/i, 'Fe', '#2b4fa0', 'fedora'], [/arch/i, 'Ar', '#14739c', 'archlinux'], [/alpine/i, 'Ap', '#0e4f7a', 'alpinelinux'], [/windows/i, 'Wi', '#0067b8', 'windows11'], [/home assistant/i, 'HA', '#0b7f99', 'homeassistant'], [/nginx/i, 'Ng', '#00803a', 'nginx'], [/nextcloud/i, 'Nc', '#0072b0', 'nextcloud'], [/vaultwarden/i, 'Vw', '#3b3f63', 'vaultwarden'], [/uptime.?kuma/i, 'Uk', '#1f8f55', 'uptimekuma'], [/grafana/i, 'Gr', '#c25a10', 'grafana'], [/jellyfin/i, 'Jf', '#6c4bb6', 'jellyfin'], [/gitea/i, 'Gt', '#4c7a2a', 'gitea'], [/postgres/i, 'Pg', '#336791', 'postgresql'], [/mariadb/i, 'Ma', '#003545', 'mariadb']];
 export const osBadge = os => { const [, short, color, file] = OS.find(([re]) => re.test(os || '')) || [0, 'VM', '#59628a', '']; return new Raw(`<span class="os" style="--os:${color}" role="img" aria-label="${short === 'VM' ? 'Unbekanntes System' : 'Systemzeichen ' + short}">${short}${file && logo(file)}</span>`); };
 export const hasBadge = name => OS.some(([re]) => re.test(name || ''));
-export const icon = n => new Raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`);
+export const icon = n => new Raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n][1] && `<path class="a" d="${ICONS[n][1]}"/>`}<path d="${ICONS[n][0]}"/></svg>`);
 
 const nf = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });
 export const num = n => nf.format(n);

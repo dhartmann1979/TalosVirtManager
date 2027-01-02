@@ -1,6 +1,6 @@
 {
   "name": "talosvirtmanager",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "Weboberfläche für VMs, Container, Nodes, Speicher und Netzwerk auf Talos Linux",
   "private": true,
   "type": "module",
@@ -14,7 +14,8 @@
     "test:api": "node --test test/api.test.js"
   },
   "dependencies": {
-    "@fontsource/poppins": "6.0.0",
+    "@fontsource/exo-2": "6.0.3",
+    "@fontsource/ibm-plex-sans": "6.0.3",
     "@novnc/novnc": "1.7.0",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-search": "0.16.0",

@@ -2,7 +2,7 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
-## Mehr Systeme und Apps, Leiste unten (02.01.2027, Version 0.10.1)
+## Mehr Systeme und Apps, Leiste unten (02.01.2027, Version 0.11.0)
 
 - **Leiste unten** (Wunsch): Zustand links, Arbeiten, Meldungen, Design, Konto und „Info & Rechtliches“ rechts. Oben bleibt nur die Suche.
 - **Windows** kommt als Testversion aus dem Microsoft Evaluation Center (Server 2025 und 2022, Windows 11 Enterprise, deutsch). Der Server liest den Link von der Seite, sonst gilt die hinterlegte Weiterleitung.
@@ -54,7 +54,9 @@ Auftrag des Nutzers: optisch an einem Bild von Virtualizor orientieren und nachs
 
 - **Nur die Richtung übernommen, nichts kopiert:** dunkles Navy, kompakte Tabellen, Ringe für die Auslastung in der Zeile, Kopfleiste, kräftiges Blau für Aktionen. Eigene Symbole, kein fremdes Logo.
 - **Farben:** Navy #1b2039 auf #12162b, Tabellenkopf #2a3158, Blau #2f67ea und #4a86ff, Grün #1fcf9b. Rot nur für Fehler und ab 90 % Auslastung. Voreinstellung ist dunkel, umschaltbar auf hell (`tvm-theme` im Browser, gesetzt in `web/js/theme.js` vor dem ersten Zeichnen).
-- **Schrift Poppins** (OFL) aus `@fontsource/poppins`, vom eigenen Server ausgeliefert. Es wird nichts von außen geladen.
+- **Design Tafkardarso** (Vorlage: Repo DesktopManager). Schriften Exo 2 (Überschriften) und IBM Plex Sans (OFL) aus `@fontsource`, vom eigenen Server ausgeliefert. Es wird nichts von außen geladen.
+- **VM-Graphen:** `GET /history` liefert je Messpunkt auch `vms` (`ns/name`: CPU, Kerne, RAM, Größe), eine Stunde, nur im Arbeitsspeicher; abgetastet alle 15 s. Quelle ist metrics-server (virt-launcher-Pod), deshalb nur CPU und RAM, kein Netz und keine Platte.
+- **Marke:** `docs/marke/` mit Erzeuger `tools/marke.py` (Logo, Banner, Favicon, Icon-Set). Porträt und Schriftzug sind das persönliche Logo von Tafkardarso. Die Icons stehen in `web/js/ui.js` (`ICONS`: Striche und Fläche), `marke.py` liest sie von dort. Eckig heißt: Schrägen per `clip-path`, Rahmen werden dabei abgeschnitten, Fokusrahmen deshalb nach innen.
 - **Recherche** (Virtualizor, Proxmox VE und Datacenter Manager, Harvester). Übernommen: Auslastung direkt in der Liste, Aktionen für mehrere VMs, Suche über alles, sortierbare Spalten, Arbeiten und Meldungen in der Kopfleiste. Schon vorhanden: Konsole, die sich nach einem Umzug wieder verbindet, Backup nach Zeitplan. Bewusst nicht: Kunden, Tarife, Abrechnung, denn es gibt nur einen Nutzer.
 - VMs erscheinen jetzt als Liste, Kacheln mit Bildschirm bleiben wählbar.
 - **Auslastung je VM** kommt vom metrics-server über den Pod, in dem die VM läuft. Der Arbeitsspeicher enthält dadurch auch den Zwischenspeicher des Gastsystems.
@@ -167,7 +169,7 @@ Erste vollständige Version. Geprüft gegen einen echten kube-apiserver 1.36 mit
 - Alles Wissen zum Projekt wird im GitHub-Repo festgehalten.
 
 ## Entscheidungen
-- **Node.js ohne Framework:** wenige Laufzeit-Abhängigkeiten (noVNC, xterm, yaml, selfsigned, Schrift Poppins). Kein Build-Schritt für die Oberfläche.
+- **Node.js ohne Framework:** wenige Laufzeit-Abhängigkeiten (noVNC, xterm, yaml, selfsigned, Schriften Exo 2 und IBM Plex Sans). Kein Build-Schritt für die Oberfläche.
 - **Offizielles `talosctl` im Image** statt eigenem gRPC-Client: Upgrades und Config-Patches haben so genau das Verhalten von Talos. Version in `Dockerfile` (`TALOS_VERSION`) mit neuen Talos-Versionen anheben.
 - **Zugang zur Talos-API** über `machine.features.kubernetesTalosAPIAccess` und eine Ressource `talos.dev/v1alpha1 ServiceAccount`. Talos legt daraus das Secret `talosvirtmanager-talos` an. Die App erstellt die Ressource selbst, sobald die Funktion frei ist. `os:admin` ist nötig, weil `LifecycleService/Upgrade` und Config-Änderungen nur diese Rolle erlauben.
 - **Räumen macht die App, nicht talosctl:** talosctl bräuchte dafür einen kubeconfig. Der eigene Pod wird nie verdrängt.

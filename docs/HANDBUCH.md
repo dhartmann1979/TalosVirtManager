@@ -1,6 +1,8 @@
+<p align="center"><img src="marke/logo-breit.svg" alt="TalosVirtManager von Tafkardarso" width="560"></p>
+
 # Handbuch TalosVirtManager
 
-Stand: Version 0.10.1. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.11.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -108,6 +110,41 @@ Was der Installer ergänzen kann, sammelt **Fehlendes installieren** oben auf de
 
 **Nodes vorbereiten** arbeitet einen Node nach dem anderen ab und hält an, sobald etwas schiefgeht. Mit **Anhalten** stoppst du selbst, ein bereits laufender Node wird noch fertig.
 
+### Backup
+
+![Reiter Backup mit Ziel und Zeitplan](bilder/einstellungen-backup.png)
+
+1. **Ziel.** Wohin gesichert wird, ob es erreichbar ist, und die Knöpfe zum Ändern und Prüfen.
+2. **Zeitplan.** Wann gesichert wird und wie viele Stände bleiben.
+
+Fehlt Longhorn, steht hier stattdessen der Befehl zum Nachinstallieren.
+
+### Speicher
+
+![Reiter Speicher mit externem Speicher und den Kennungen der Nodes](bilder/einstellungen-speicher.png)
+
+1. **iSCSI verbinden:** ein Laufwerk (LUN) vom NAS anschließen.
+2. **NFS-Freigabe verbinden:** einen Ordner vom NAS einbinden.
+3. **Kennungen der Nodes.** Diese trägst du am NAS als erlaubte Initiatoren ein.
+
+<img src="bilder/iscsi-neu.png" alt="Dialog iSCSI-Laufwerk verbinden" width="560">
+
+Mehr dazu unter [Externer Speicher](#externer-speicher-iscsi-und-nfs).
+
+### Module
+
+![Reiter Module mit den Talos-Modulen je Node](bilder/einstellungen-module.png)
+
+Module sind Zusätze für Talos, zum Beispiel für iSCSI oder Grafikkarten. **Module hinzufügen** aktualisiert den Node mit den gewählten Modulen und startet ihn dabei neu. Jedes spätere Talos-Update nimmt sie mit.
+
+### Updates
+
+![Reiter Updates mit Oberfläche, Talos und Apps](bilder/einstellungen-updates.png)
+
+1. **TalosVirtManager:** installierte Version und automatisches Aktualisieren.
+2. **Talos auf den Nodes:** einen Node nach dem anderen aktualisieren.
+3. **Apps:** welche eine neuere Version haben.
+
 ## 5. Übersicht
 
 ### Suche und untere Leiste
@@ -155,10 +192,11 @@ Auf dem Handy liegt das Menü unten:
 1. **Liste filtern** nach Name, System, Node, Adresse oder Status.
 2. **Kacheln oder Liste.** Dein Browser merkt sich die Wahl.
 3. **Neue VM** anlegen.
-4. **Mehrere VMs auf einmal.** Links ankreuzen, dann erscheint diese Leiste. Aktion wählen, **Ausführen**. Möglich sind Starten, Herunterfahren, Neu starten und Jetzt sichern. VMs, zu denen die Aktion gerade nicht passt, werden übersprungen.
-5. **Name.** Ein Klick öffnet die Details.
-6. **Auslastung.** CPU und Arbeitsspeicher, die die VM gerade braucht. Ab 90 % wird der Balken rot. Dafür müssen unter **Einstellungen** die Messwerte bereit sein.
-7. **Schnellzugriff:** Konsole, Neustart, Herunterfahren oder Starten.
+4. **Live-Graphen** über alle laufenden VMs: CPU und Arbeitsspeicher mit Mittel, Höchst- und Tiefstwert, für 5 Minuten oder 1 Stunde.
+5. **Mehrere VMs auf einmal.** Links ankreuzen, dann erscheint diese Leiste. Aktion wählen, **Ausführen**. Möglich sind Starten, Herunterfahren, Neu starten und Jetzt sichern. VMs, zu denen die Aktion gerade nicht passt, werden übersprungen.
+6. **Name.** Ein Klick öffnet die Details.
+7. **Auslastung.** CPU und Arbeitsspeicher jetzt, darunter der Verlauf der letzten 5 Minuten. Ab 90 % wird der Balken rot. Dafür müssen unter **Einstellungen** die Messwerte bereit sein.
+8. **Schnellzugriff:** Konsole, Neustart, Herunterfahren oder Starten.
 
 Ein Klick auf eine Spaltenüberschrift sortiert die Liste, ein zweiter dreht die Reihenfolge um. Das geht auch bei Apps, Nodes und Volumes.
 
@@ -197,6 +235,10 @@ Unter **Weitere Einstellungen**:
 
 <img src="bilder/vm-details.png" alt="Details einer VM mit nummerierten Knöpfen" width="560">
 
+<img src="bilder/festplatte-neu.png" alt="Dialog Festplatte hinzufügen" width="560">
+
+**Festplatte hinzufügen** in den Details gibt der VM eine neue, leere Festplatte oder ein freies Volume. Läuft die VM, erscheint sie nach dem nächsten Neustart.
+
 1. **Steuern.** *Herunterfahren* beendet das System sauber und schaltet nach drei Minuten ohne Reaktion aus. *Pausieren* friert die VM ein.
 2. **Eckdaten.** System, Größe, Node und Adresse.
 3. **Größe ändern.** Kerne und Arbeitsspeicher. Gilt nach dem nächsten Neustart über die App.
@@ -205,6 +247,14 @@ Unter **Weitere Einstellungen**:
 6. **VM löschen.** Löscht auch die Festplatten. Ist die VM ausgeschaltet, kannst du sie mit **Festplatten behalten** retten. Zur Sicherheit tippst du den Namen ein.
 
 > Ein Snapshot ersetzt keine Sicherung: Er liegt auf demselben Speicher wie die VM. Dafür ist das [Backup](#11-backup-und-wiederherstellung) da.
+
+### Statistik einer VM
+
+<img src="bilder/vm-statistik.png" alt="Live-Graphen für CPU und Arbeitsspeicher einer VM mit Mittel, Höchst- und Tiefstwert" width="560">
+
+In den Details einer laufenden VM stehen ihre Graphen. Unter jedem Graphen siehst du Mittel, Höchst- und Tiefstwert des gewählten Zeitraums, mit der Maus oder dem Finger den Wert zu einem Zeitpunkt.
+
+Die Werte liegen nur im Arbeitsspeicher der Oberfläche und reichen höchstens eine Stunde zurück. Nach einem Neustart oder Update beginnen sie neu. War eine VM aus, bleibt dort eine Lücke. Netzwerk und Festplattenzugriffe werden nicht gemessen.
 
 ### VMs löschen
 
@@ -315,6 +365,12 @@ Er richtet **Traefik** auf Port 80 und 443 jedes Nodes ein. HTTPS nutzt dabei ei
 ### Eine App starten
 
 <img src="bilder/app-neu.png" alt="Formular Neue App" width="560">
+
+### Details, Freigaben und Webadressen
+
+<img src="bilder/app-details.png" alt="Details einer App mit Freigaben und Webadressen" width="560">
+
+Ein Klick auf den Namen zeigt alles zur App. Unter **Freigaben** legst du fest, wie sie erreichbar ist, unter **Webadressen** gibst du ihr einen Namen.
 
 1. **Name** und **Container-Image** eingeben, zum Beispiel `nginx:1.29`.
 2. **Erreichbarkeit** wählen:

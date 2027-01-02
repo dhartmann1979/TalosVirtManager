@@ -18,8 +18,8 @@ import { upgrade } from './console.js';
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const WEB = path.join(root, 'web'), MODULES = path.join(root, 'node_modules');
 // Nur diese Bibliotheken sind von außen lesbar.
-const VENDOR = { novnc: '@novnc/novnc', xterm: '@xterm/xterm', 'xterm-fit': '@xterm/addon-fit', 'xterm-search': '@xterm/addon-search', poppins: '@fontsource/poppins', logos: 'simple-icons/icons' };
-const TYPES = { '.mjs': 'text/javascript; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' };
+const VENDOR = { novnc: '@novnc/novnc', xterm: '@xterm/xterm', 'xterm-fit': '@xterm/addon-fit', 'xterm-search': '@xterm/addon-search', exo: '@fontsource/exo-2', plex: '@fontsource/ibm-plex-sans', logos: 'simple-icons/icons' };
+const TYPES = { '.mjs': 'text/javascript; charset=utf-8', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 const log = o => console.log(JSON.stringify({ time: new Date().toISOString(), ...o }));
 
 const table = Object.entries(routes).map(([key, fn]) => {

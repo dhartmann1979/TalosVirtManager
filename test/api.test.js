@@ -150,7 +150,7 @@ test('Vorschaubild kommt als PNG und wird kurz zwischengespeichert', async () =>
 });
 test('Bibliotheken: nur die freigegebenen sind lesbar', async () => {
   const code = p => new Promise(r => https.get({ host: '127.0.0.1', port: APP, path: p, rejectUnauthorized: false }, x => { x.resume(); r(x.statusCode); }));
-  assert.equal(await code('/vendor/xterm/lib/xterm.mjs'), 200); assert.equal(await code('/vendor/poppins/files/poppins-latin-400-normal.woff2'), 200); assert.equal(await code('/vendor/yaml/dist/index.js'), 404); assert.equal(await code('/vendor/xterm/%2e%2e/%2e%2e/yaml/dist/index.js'), 404);
+  assert.equal(await code('/vendor/xterm/lib/xterm.mjs'), 200); for (const file of ['/favicon.ico', '/icon.svg', '/apple-touch-icon.png', '/logo-breit.svg', '/vendor/exo/files/exo-2-latin-800-italic.woff2']) assert.equal(await code(file), 200, file); assert.equal(await code('/vendor/plex/files/ibm-plex-sans-latin-400-normal.woff2'), 200); assert.equal(await code('/vendor/yaml/dist/index.js'), 404); assert.equal(await code('/vendor/xterm/%2e%2e/%2e%2e/yaml/dist/index.js'), 404);
 });
 test('App mit Volume, Dienst und Ingress', async () => {
   await ok('POST', '/apps', { name: 'wiki', ns: 'apps', image: 'nginx:1.29', replicas: 1, port: 80, expose: 'NodePort', volumeSize: 5, volumePath: '/data', env: [{ name: 'A', value: 'b' }] });
@@ -227,7 +227,7 @@ test('Automatisches Update: Schalter speichern, eigenes Image darf getauscht wer
   const s = await state();
   assert.match(s.app, /^\d+\.\d+\.\d+$/); assert.equal(s.updating, '');
   const h = await ok('GET', '/history');
-  assert.ok(h.samples.length > 0 && h.samples.at(-1).t <= h.now);
+  assert.ok(h.samples.length > 0 && h.samples.at(-1).t <= h.now && h.samples.at(-1).vms);
   assert.equal((await ok('GET', `/history?since=${h.now + 60_000}`)).samples.length, 0);
   assert.match(kubectl(['-n', 'talos-virt-manager', 'get', 'configmap', 'talosvirtmanager-update', '-o', 'yaml']), /auto: "false"/);
   assert.equal(kubectl(['auth', 'can-i', 'patch', 'deployments/talosvirtmanager', '-n', 'talos-virt-manager', '--as=system:serviceaccount:talos-virt-manager:talosvirtmanager']).trim(), 'yes');

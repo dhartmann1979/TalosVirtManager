@@ -8,7 +8,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(channel='chrome', env={**os.environ, 'LANGUAGE': 'de', 'LANG': 'de_DE.UTF-8'}, args=['--no-sandbox', '--no-proxy-server'])
         def save(png, name):
-            im = Image.open(io.BytesIO(png)).convert('RGB').quantize(200, dither=Image.Dither.NONE); im.save(OUT / f'{name}.png', optimize=True)
+            im = Image.open(io.BytesIO(png)).convert('RGB'); im = im.quantize(palette=im.quantize(256), dither=Image.Dither.FLOYDSTEINBERG); im.save(OUT / f'{name}.png', optimize=True)
         async def page(w=1200, h=800, **k):
             c = await b.new_context(viewport={'width': w, 'height': h}, device_scale_factor=1.5, locale='de-DE', timezone_id='Europe/Berlin', reduced_motion='reduce', permissions=['clipboard-read', 'clipboard-write'], **k)
             pg = await c.new_page(); await pg.goto('http://127.0.0.1:8099/?demo'); await pg.wait_for_selector('.bar'); return pg
@@ -20,11 +20,11 @@ async def main():
             await pg.evaluate("document.querySelectorAll('.toast').forEach(t=>t.remove());document.activeElement?.blur?.()"); await pg.mouse.move(2, 2); await pg.wait_for_timeout(350)
             save(await (pg.locator(sel).first.screenshot() if sel else pg.screenshot()), name); await pg.evaluate("document.querySelectorAll('.marke').forEach(x=>x.remove())")
         pg = await page(1200, 1300); await pg.wait_for_selector('.note.new'); await pg.wait_for_timeout(2600); await shot(pg, 'uebersicht', None, [['.note.new'], ['.summary .big'], ['.gauges'], ['.two section'], ['.two section:nth-child(2)'], ['.map .bar']])
-        await pg.set_viewport_size({'width': 1200, 'height': 720}); await go(pg, 'vms'); await pg.click('tbody input[data-pick] >> nth=0'); await shot(pg, 'vms', None, [['#search'], ['.seg'], ['#tools .main'], ['.with'], ['tbody .link', -4, 2], ['.live', -2], ['td.acts .btn']]); await pg.click('tbody input[data-pick] >> nth=0')
+        await pg.set_viewport_size({'width': 1200, 'height': 1040}); await go(pg, 'vms'); await pg.wait_for_timeout(1500); await pg.click('tbody input[data-pick] >> nth=0'); await shot(pg, 'vms', None, [['#search'], ['.seg'], ['#tools .main'], ['.live-graphs'], ['.with'], ['tbody .link', -20, 2], ['.live', -22], ['td.acts .btn']]); await pg.click('tbody input[data-pick] >> nth=0')
         await shot(pg, 'kopfleiste', '#top', [['#find', 385, 18]]); await pg.evaluate("document.getElementById('icons').style.gap = '46px'"); await shot(pg, 'fussleiste', '#bar', [['summary[title^=Laufende]', -22, 17], ['summary[title=Meldungen]', -22, 17], ['[data-act=theme]', -22, 17], ['summary[title=Konto]', -22, 17]]); await pg.evaluate("document.getElementById('icons').style.gap = ''")
         await pg.click('[data-act=tiles]'); await pg.wait_for_timeout(1500); await shot(pg, 'vms-kacheln')
         await pg.set_viewport_size({'width': 1200, 'height': 1360}); await pg.click('#tools [data-act=newVm]'); await pg.fill('#f-name', 'pc01'); await pg.click('label:has-text("Xfce")'); await pg.fill('#f-password', 'beispiel'); await shot(pg, 'vm-neu', '#form'); await pg.keyboard.press('Escape'); await pg.evaluate("document.getElementById('form').close()")
-        await pg.click('.link:has-text("fileserver")'); await pg.set_viewport_size({'width': 1200, 'height': 1230}); await shot(pg, 'vm-details', '#panel', [['#panel .db .row'], ['#panel .facts', 0, 2], ['#panel [data-act=resize]'], ['#panel [data-act=migrate]'], ['#panel [data-act=snapshot]'], ['#panel [data-act=delVm]']]); await pg.evaluate("document.getElementById('panel').close()")
+        await pg.click('.link:has-text("fileserver")'); await pg.set_viewport_size({'width': 1200, 'height': 1230}); await shot(pg, 'vm-details', '#panel', [['#panel .db .row'], ['#panel .facts', 0, 2], ['#panel [data-act=resize]'], ['#panel [data-act=migrate]'], ['#panel [data-act=snapshot]'], ['#panel [data-act=delVm]']]); await pg.click('#panel [data-act=diskAdd]'); await shot(pg, 'festplatte-neu', '#form'); await pg.evaluate("document.getElementById('form').close()"); await pg.set_viewport_size({'width': 1200, 'height': 2200}); await pg.wait_for_timeout(1500); await shot(pg, 'vm-statistik', '#panel .live-graphs'); await pg.evaluate("document.getElementById('panel').close()")
         await pg.set_viewport_size({'width': 1200, 'height': 760}); await pg.click('.tile:has-text("fileserver") .mon'); await pg.wait_for_timeout(2300); await pg.keyboard.type('admin\nx\nuptime\n', delay=15); await pg.wait_for_timeout(300); await shot(pg, 'konsole', None, [['.tab'], ['.ctools .seg'], ['[data-c=cad]'], ['[data-c=paste]'], ['[data-clip]'], ['[data-c=rewind]'], ['.ctools details:has([data-vm])'], ['.ctools details:has([data-c=shotcopy])'], ['[data-c=real]'], ['[data-c=full]'], ['[data-d=min]']])
         await pg.click('[data-c=paste]'); await pg.fill('#f-text', 'sudo apt install spice-vdagent'); await shot(pg, 'konsole-eintippen', '#form'); await pg.evaluate("document.getElementById('form').close()")
         await pg.click('[data-d=min]'); await pg.click('.tile:has-text("win-buero") .mon'); await pg.wait_for_timeout(800); await pg.click('.con:not([hidden]) [data-c=cad]'); await pg.keyboard.type('x\nNotiz aus der VM', delay=20); await pg.click('[data-d=split]'); await pg.wait_for_timeout(300); await pg.click('.con.front [data-clip] summary'); await shot(pg, 'konsole-nebeneinander'); await pg.click('.con.front [data-clip] summary')
@@ -45,6 +45,16 @@ async def main():
         await go(pg, 'netzwerk'); await pg.set_viewport_size({'width': 1200, 'height': 860}); await shot(pg, 'netzwerk', None, [['#main section'], ['#main section:nth-child(2)']])
         await pg.click('#tools [data-act=newService]'); await pg.fill('#f-name', 'fileserver-ssh'); await shot(pg, 'freigabe-neu', '#form'); await pg.evaluate("document.getElementById('form').close()")
         await go(pg, 'einstellungen'); await pg.set_viewport_size({'width': 1200, 'height': 1180}); await shot(pg, 'einrichtung')
+        await pg.set_viewport_size({'width': 1200, 'height': 900})
+        tab = lambda t: pg.click(f'#tools [data-act=setupTab][data-id={t}]')
+        async def full(name, marks=()):
+            await pg.wait_for_timeout(1200); h = await pg.evaluate("document.documentElement.scrollHeight"); await pg.set_viewport_size({'width': 1200, 'height': max(560, h)}); await pg.wait_for_timeout(300); await shot(pg, name, None, marks); await pg.set_viewport_size({'width': 1200, 'height': 900})
+        await tab('backup'); await full('einstellungen-backup', [['#main section'], ['#main section:nth-of-type(2)']])
+        await tab('speicher'); await full('einstellungen-speicher', [['[data-act=addIscsi]'], ['[data-act=addNfs]'], ['#main section:nth-of-type(2)']])
+        await pg.click('[data-act=addIscsi]'); await shot(pg, 'iscsi-neu', '#form'); await pg.evaluate("document.getElementById('form').close()")
+        await tab('module'); await full('einstellungen-module')
+        await tab('updates'); await full('einstellungen-updates', [['#main section'], ['#main section:nth-of-type(2)'], ['#main section:nth-of-type(3)']])
+        await go(pg, 'apps'); await pg.click('.link:has-text("nextcloud")'); await pg.wait_for_timeout(500); await shot(pg, 'app-details', '#panel'); await pg.evaluate("document.getElementById('panel').close()")
         c = await b.new_context(viewport={'width': 1200, 'height': 640}, device_scale_factor=1.5); a = await c.new_page()
         await a.route('**/api/**', lambda x: x.fulfill(status=401, content_type='application/json', body='{"error":"Bitte anmelden."}')); await a.goto('http://127.0.0.1:8099/'); await a.wait_for_selector('#pw'); await a.click('#login summary'); await shot(a, 'anmeldung')
         m = await page(390, 844, has_touch=True, is_mobile=True); await go(m, 'vms'); await m.wait_for_timeout(1500); await shot(m, 'handy')

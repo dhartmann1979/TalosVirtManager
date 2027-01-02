@@ -125,7 +125,7 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.10.1', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.11.0', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
 const EXT = [{ id: 'tvm-ext-apps-medien', kind: 'nfs', ns: 'apps', name: 'medien', size: 2000 * 2 ** 30, use: 'app', phase: 'Bound', source: 'nas.example.com:/volume1/medien', usedBy: [] }];
 function storageCall(method, p, b) {
   if (p[1] === 'initiators') return { nodes: S.nodes.map((n, i) => ({ name: n.name, iqn: `iqn.2005-03.org.open-iscsi:${n.name}`, ready: i < 2 })) };
@@ -155,7 +155,7 @@ export async function handle(method, url, b) {
   if (path === '/state') return { ...S, jobs: S.jobs.map(j => ({ ...j, log: j.log.trim().split('\n').pop() })) };
   if (path === '/history') {
     const since = Number(new URLSearchParams(url.split('?')[1]).get('since')) || 0, now = Date.now(), samples = [];
-    for (let t = Math.max(since + 5000, now - 600_000); t <= now; t += 5000) samples.push({ t, nodes: Object.fromEntries(S.nodes.map((n, i) => { const w = 1 + 0.18 * Math.sin(t / 23_000 + i * 2) + 0.07 * Math.sin(t / 7000 + i); return [n.name, [n.cpu.used * w, n.cpu.total, n.mem.used * (1 + (w - 1) / 5), n.mem.total]]; })) });
+    for (let t = Math.max(since + 5000, now - 3600_000); t <= now; t += 5000) samples.push({ t, nodes: Object.fromEntries(S.nodes.map((n, i) => { const w = 1 + 0.18 * Math.sin(t / 23_000 + i * 2) + 0.07 * Math.sin(t / 7000 + i); return [n.name, [n.cpu.used * w, n.cpu.total, n.mem.used * (1 + (w - 1) / 5), n.mem.total]]; })), vms: Object.fromEntries(S.vms.filter(v => v.use).map((v, i) => { const w = 1 + 0.35 * Math.sin(t / 41_000 + i * 3) + 0.15 * Math.sin(t / 9000 + i); return [`${v.ns}/${v.name}`, [v.use.cpu * w, v.cores, v.use.mem * (1 + (w - 1) / 8), v.memory]]; })) });
     return { now, samples };
   }
   if (path === '/update/auto') { UPD.auto = b.auto; return {}; }
