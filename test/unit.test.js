@@ -207,3 +207,38 @@ test('Aktualisierung: nur neuere Versionen, Image-Tausch nur bei sonst gleichem 
   assert.equal(shape(m('0.8.0', 'get')), shape(m('0.9.0', 'get')));
   assert.notEqual(shape(m('0.8.0', 'get')), shape(m('0.9.0', 'patch')));
 });
+
+test('Neueste Datei wird aus den Listen der Hersteller gelesen', async () => {
+  const { SOURCES } = await import('../server/catalog.js');
+  assert.equal(SOURCES.cachyos[1]('<a href="../">..</a><a href="261122/">261122/</a><a href="261123/">261123/</a>'), 'https://mirror.cachyos.org/ISO/desktop/261123/cachyos-desktop-linux-261123.iso');
+  assert.equal(SOURCES.freebsd[1]('<a href="14.5/">x</a><a href="15.2/">x</a>'), 'https://download.freebsd.org/releases/amd64/amd64/ISO-IMAGES/15.2/FreeBSD-15.2-RELEASE-amd64-disc1.iso');
+  assert.match(SOURCES.mint[1]('<a href="22.3/">x</a><a href="27/">x</a>'), /27\/linuxmint-27-cinnamon-64bit\.iso$/);
+  const page = '<a href="https://go.microsoft.com/fwlink/?linkid=1&amp;clcid=0x409" aria-label="Download ISO 64-bit (en-US)">a</a><a aria-label="Download ISO 64-bit (de-DE)" href="https://go.microsoft.com/fwlink/?linkid=2&amp;clcid=0x409">b</a>';
+  assert.equal(SOURCES.win2025[1](page), 'https://go.microsoft.com/fwlink/?linkid=2&clcid=0x409');
+  assert.match(SOURCES.win2025[2], /^https:\/\/go\.microsoft\.com\/fwlink/);
+});
+
+test('Katalog-App mit Zusatzdienst und Unterordnern, Windows aus dem Katalog', async () => {
+  const m = await import('../server/manifests.js');
+  const out = m.app({ name: 'paperless', ns: 'apps', catalog: 'paperless', image: 'ghcr.io/paperless-ngx/paperless-ngx:latest', port: 8000, memory: 1024, volumeSize: 20 });
+  const spec = out.find(([k]) => k === 'deployment')[1].spec.template.spec;
+  assert.equal(spec.enableServiceLinks, false);
+  assert.deepEqual(spec.containers.map(c => c.name), ['paperless', 'redis']);
+  assert.ok(spec.containers[0].volumeMounts.some(v => v.subPath === 'media' && v.mountPath === '/usr/src/paperless/media'));
+  const { vm } = m.vm({ name: 'w', ns: 'vms', source: 'iso', image: 'win11', url: 'https://example.com/w.iso', cores: 4, memory: 8, disk: 80 });
+  assert.ok(vm.spec.template.spec.domain.devices.tpm);
+});
+
+test('Updates: Image zerlegen, neues Image erkennen, Talos nur eine Nebenversion weiter', async () => {
+  const v = await import('../server/versions.js');
+  assert.deepEqual([v.parseImage('nginx').host, v.parseImage('nginx').repo, v.parseImage('nginx').tag], ['registry-1.docker.io', 'library/nginx', 'latest']);
+  assert.equal(v.parseImage('ghcr.io/a/b:1@sha256:x').digest, 'sha256:x');
+  for (const own of ['localhost:5000/x', '10.0.0.5:5000/x', 'registry.lan/x', 'reg.default.svc/x']) assert.equal(v.parseImage(own), null, own);
+  const apps = [{ kind: 'deployment', ns: 'a', name: 'n', images: [{ container: 'n', image: 'nginx:stable', running: 'sha256:alt' }] }];
+  const [u] = await v.appUpdates(apps, false, async () => 'sha256:neu');
+  assert.equal(u.state, 'newer'); assert.equal(u.containers[0].target, 'nginx:stable@sha256:neu');
+  assert.equal((await v.appUpdates(apps, false, async () => 'sha256:alt'))[0].state, 'current');
+  assert.equal((await v.appUpdates(apps, false, async () => null))[0].state, 'unknown');
+  const r = ['v1.14.2', 'v1.14.0', 'v1.13.9', 'v1.13.1', 'v1.12.4'];
+  assert.equal(v.talosTarget('v1.12.4', r), '1.13.9'); assert.equal(v.talosTarget('v1.14.0', r), '1.14.2'); assert.equal(v.talosTarget('v1.14.2', r), null);
+});

@@ -10,6 +10,7 @@ import * as disks from './disks.js';
 import * as backup from './backup.js';
 import * as update from './update.js';
 import * as catalog from './catalog.js';
+import * as versions from './versions.js';
 import { ISOS } from '../web/js/catalog.js';
 import { screenshot } from './console.js';
 import { changePassword } from './auth.js';
@@ -44,10 +45,15 @@ export const routes = {
   'GET /update': (p, b, q) => update.overview(q.get('neu') === '1'),
   'POST /update': () => update.install(),
   'POST /update/auto': (p, b) => update.setAuto(b),
+  'GET /talos/versions': async (p, b, q) => versions.talosOverview((await state()).nodes, q.get('neu') === '1'),
+  'GET /apps/updates': async (p, b, q) => ({ apps: await versions.appUpdates((await state()).apps, q.get('neu') === '1') }),
+  'GET /internet': () => versions.internet(),
   'GET /prepare': () => prepare.overview(),
   'POST /prepare': () => prepare.begin(),
   'DELETE /prepare': () => prepare.stop(),
-  'GET /images': async () => [...Object.entries(m.IMAGES), ...Object.entries(ISOS)].map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, rec: i.rec, iso: Object.hasOwn(ISOS, id), desktop: Boolean(m.DESKTOPS.xfce[id]) })),
+  'GET /images': async () => [...Object.entries(m.IMAGES), ...Object.entries(ISOS)].map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, rec: i.rec, iso: Object.hasOwn(ISOS, id), windows: Boolean(i.windows), desktop: Boolean(m.DESKTOPS.xfce[id]) })),
+  // Zeigt im Formular, welche Datei gerade die neueste ist.
+  'GET /images/:id': async p => ({ url: await catalog.address(p.id) }),
   'POST /password': async (p, b) => { await changePassword(b.old, b.next); return { relogin: true }; },
   'GET /yaml/:kind/:ns/:name': async p => {
     const o = await get(url(kindOf(p.kind, [...APP, 'vm', 'volume', 'service', 'ingress', 'node', 'pod']), p.ns === '-' ? null : p.ns, p.name));
@@ -131,6 +137,13 @@ export const routes = {
     const path = url(kindOf(p.kind, APP), p.ns, p.name); protect(p.ns);
     switch (p.action) {
       case 'scale': if (p.kind === 'daemonset') break; return merge(path, { spec: { replicas: m.int(b.replicas, 0, 100, 'Instanzen') } });
+      case 'upgrade': {
+        const app = (await state()).apps.find(x => x.kind === p.kind && x.ns === p.ns && x.name === p.name);
+        if (!app) throw new KubeError(404, 'App nicht gefunden.');
+        const [u] = await versions.appUpdates([{ ...app, system: false }]), containers = u.containers.filter(c => c.target).map(c => ({ name: c.container, image: m.image(c.target) }));
+        if (!containers.length) throw new InputError('Für diese App gibt es gerade keine neuere Version.');
+        return strategic(path, { spec: { template: { spec: { containers } } } });
+      }
       case 'restart': return strategic(path, { spec: { template: { metadata: { annotations: { 'kubectl.kubernetes.io/restartedAt': new Date().toISOString() } } } } });
       case 'image': return strategic(path, { spec: { template: { spec: { containers: [{ name: m.name(b.container), image: m.image(b.image) }] } } } });
     }

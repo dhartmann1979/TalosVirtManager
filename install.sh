@@ -7,7 +7,7 @@ set -euo pipefail
 
 GH="https://github.com" RAW="https://raw.githubusercontent.com" SELF="dhartmann1979/TalosVirtManager"
 NS=talos-virt-manager
-YES=0 KUBEVIRT=1 STORAGE=1 METRICS=1 TALOS=1 RESTART=ask UNINSTALL=0
+YES=0 KUBEVIRT=1 STORAGE=1 METRICS=1 TALOS=1 RESTART=ask UNINSTALL=0 CHECK=0
 
 # Geprüfte Versionen. Jede Datei wird vor dem Anwenden mit ihrer Prüfsumme verglichen.
 KV="$GH/kubevirt/kubevirt/releases/download/v1.10.0"
@@ -20,6 +20,7 @@ MS="$GH/kubernetes-sigs/metrics-server/releases/download/v0.9.2/components.yaml"
 usage() {
   cat <<'T'
 Optionen:
+  --check           nur prüfen, was vorhanden ist und was fehlt; ändert nichts
   --yes             ohne Rückfrage installieren (Nodes werden dabei nicht neu gestartet)
   --restart-nodes   Nodes nacheinander neu starten, wenn Longhorn Systemerweiterungen braucht
   --no-kubevirt     KubeVirt und CDI nicht installieren
@@ -52,6 +53,7 @@ has() { kubectl get "$@" >/dev/null 2>&1; }
 main() {
   for a in "$@"; do
     case "$a" in
+      --check) CHECK=1 ;;
       --yes|-y) YES=1 ;;
       --restart-nodes) RESTART=1 ;;
       --no-kubevirt) KUBEVIRT=0 ;;
@@ -112,6 +114,20 @@ main() {
   DO_STORAGE=0 DO_METRICS=0
   if [ "$STORAGE" = 1 ] && [ "$has_storage" = 0 ] && [ "$TALOS_OK" = 1 ]; then DO_STORAGE=1; fi
   if [ "$METRICS" = 1 ] && [ "$has_metrics" = 0 ] && [ "$TALOS_OK" = 1 ]; then DO_METRICS=1; fi
+
+  if [ "$CHECK" = 1 ]; then
+    say "Prüfung von Cluster „$CONTEXT“"
+    state() { if [ "$1" = 1 ]; then note "ok     $2"; else note "fehlt  $2"; fi; }
+    state "$has_kubevirt" "KubeVirt"
+    state "$has_cdi" "CDI"
+    state "$has_storage" "Speicherklasse"
+    state "$has_snap" "Snapshots"
+    state "$has_metrics" "Messwerte (metrics-server)"
+    state "$TALOS_OK" "Talos-API${TALOS_SKIP:+: $TALOS_SKIP}"
+    note ""
+    note "Nichts geändert. Ohne --check ergänzt der Installer, was fehlt."
+    exit 0
+  fi
 
   say "Installation in Cluster „$CONTEXT“"
   note "TalosVirtManager in den Namespace $NS, erreichbar über Port 30443 auf jedem Node"

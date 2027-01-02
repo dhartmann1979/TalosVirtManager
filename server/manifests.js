@@ -1,5 +1,5 @@
 // Baut aus den Formulareingaben Kubernetes-Objekte. Reine Funktionen, daher vollständig testbar.
-import { SYSTEMS, ISOS, WINDOWS_MIN } from '../web/js/catalog.js';
+import { SYSTEMS, ISOS, WINDOWS_MIN, APPS } from '../web/js/catalog.js';
 export class InputError extends Error { status = 400; }
 const fail = m => { throw new InputError(m); };
 
@@ -63,7 +63,7 @@ export function vm(f, volumeMode) {
   const n = name(f.name), ns = name(f.ns, 'Bereich');
   if (n.length > 50) fail('Name: höchstens 50 Zeichen, weil daraus die Festplattennamen entstehen.');
   const cores = int(f.cores, 1, 128, 'CPU-Kerne'), mem = int(f.memory, 1, 2048, 'Arbeitsspeicher');
-  const windows = f.source === 'iso' && f.windows === true;
+  const windows = f.source === 'iso' && (f.windows === true || Boolean(ISOS[f.image]?.windows));
   const preset = IMAGES[f.image];
   let src, isoUrl;
   if (f.source === 'image') src = (preset && (preset.url || f.resolved)) || fail('Betriebssystem auswählen.');
@@ -77,7 +77,7 @@ export function vm(f, volumeMode) {
     // Das schlanke Cloud-Image bringt keine Grafiktreiber mit.
     if (f.image === 'debian13') src = src.replace('genericcloud', 'generic');
   }
-  const need = f.source === 'image' ? preset.min : windows ? WINDOWS_MIN : Object.hasOwn(ISOS, f.image) ? ISOS[f.image].min : null;
+  const need = f.source === 'image' ? preset.min : Object.hasOwn(ISOS, f.image) ? ISOS[f.image].min : windows ? WINDOWS_MIN : null;
   if (need && cores < need.cores) fail(`CPU-Kerne: dieses System braucht mindestens ${need.cores}.`);
   if (need && mem < need.memory) fail(`Arbeitsspeicher: dieses System braucht mindestens ${need.memory} GB.`);
   const disk = int(f.disk, desktop ? 25 : need?.disk ?? 1, 65536, 'Festplatte');
@@ -141,7 +141,7 @@ export function vm(f, volumeMode) {
     secret,
     vm: {
       apiVersion: 'kubevirt.io/v1', kind: 'VirtualMachine',
-      metadata: { ...meta(n, ns), annotations: { 'talosvirtmanager.io/os': f.source === 'image' ? preset.label : windows ? 'Windows' : 'Eigenes Abbild' } },
+      metadata: { ...meta(n, ns), annotations: { 'talosvirtmanager.io/os': f.source === 'image' ? preset.label : windows ? ISOS[f.image]?.label || 'Windows' : f.source === 'iso' && ISOS[f.image]?.label || 'Eigenes Abbild' } },
       spec: {
         runStrategy: f.start === false ? 'Halted' : 'Always',
         dataVolumeTemplates: templates,
@@ -165,10 +165,14 @@ export function app(f) {
     return { name: e.name, value: String(e.value ?? '') };
   });
   const out = [], vol = f.volumeSize ? int(f.volumeSize, 1, 65536, 'Speicher') : 0;
-  if (vol && !/^\/[^:\0]+$/.test(f.volumePath || '')) fail('Speicherpfad: absoluten Pfad im Container angeben, zum Beispiel /data.');
+  if (vol && !(Object.hasOwn(APPS, f.catalog) && APPS[f.catalog].mounts) && !/^\/[^:\0]+$/.test(f.volumePath || '')) fail('Speicherpfad: absoluten Pfad im Container angeben, zum Beispiel /data.');
   const replicas = int(f.replicas ?? 1, 0, 100, 'Instanzen');
   if (vol && replicas > 1 && !f.shared) fail('Mit einem Volume für nur einen Node ist nur eine Instanz möglich. Wähle „auf mehreren Nodes nutzbar“ oder eine Instanz.');
   if (vol) out.push(['volume', volume({ name: `${n}-daten`, ns, size: vol, storageClass: f.storageClass, shared: f.shared })]);
+  const preset = Object.hasOwn(APPS, f.catalog) ? APPS[f.catalog] : null;
+  // Unterordner und Zusatzdienste kommen immer aus dem Katalog, nie aus der Eingabe.
+  const mounts = vol ? preset?.mounts?.map(([subPath, mountPath]) => ({ name: 'daten', mountPath, subPath })) || [{ name: 'daten', mountPath: f.volumePath }] : [];
+  const side = (preset?.side || []).map(s => ({ name: s.name, image: s.image, resources: { requests: { cpu: '20m', memory: `${s.memory}Mi` } } }));
   out.push(['deployment', {
     apiVersion: 'apps/v1', kind: 'Deployment', metadata: meta(n, ns, labels),
     spec: {
@@ -177,12 +181,14 @@ export function app(f) {
       template: {
         metadata: { labels },
         spec: {
+          // Sonst setzt Kubernetes Variablen wie PAPERLESS_PORT, die manche Apps falsch lesen.
+          enableServiceLinks: false,
           containers: [{
             name: n, image: image(f.image), env,
             ...(port && { ports: [{ containerPort: port }] }),
             resources: { requests: { cpu: '50m', memory: `${int(f.memory ?? 128, 16, 1048576, 'Arbeitsspeicher')}Mi` } },
-            ...(vol && { volumeMounts: [{ name: 'daten', mountPath: f.volumePath }] }),
-          }],
+            ...(vol && { volumeMounts: mounts }),
+          }, ...side],
           ...(vol && { volumes: [{ name: 'daten', persistentVolumeClaim: { claimName: `${n}-daten` } }] }),
         },
       },

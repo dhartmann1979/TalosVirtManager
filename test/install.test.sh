@@ -33,6 +33,8 @@ want 'talosctl -n 10.0.0.2 patch machineconfig --mode no-reboot'; nope 'talosvir
 SCENE=leer; run --yes --restart-nodes; want 'create configmap talosvirtmanager-rollout'
 SCENE=leer; run --yes --no-storage --no-metrics --no-kubevirt --no-talos-api; nope longhorn; nope metrics.yaml; nope kubevirt.yaml; nope 'patch machineconfig'
 SCENE=voll; run --yes; nope longhorn.yaml; nope 'kubevirt.yaml'; want '"featureGates":["Snapshot","LiveMigration","Sidecar"]'
+SCENE=leer; run --check; nope 'kubectl apply'; nope 'patch machineconfig'; grep -q 'fehlt  KubeVirt' "$T/out"
+SCENE=voll; run --check; nope 'kubectl apply'; grep -q 'ok     KubeVirt' "$T/out"
 # Verfälschter Download darf nichts anwenden.
 printf '#!/usr/bin/env bash\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && echo boese > "$2"; shift; done\n' > "$T/bin/curl"; chmod +x "$T/bin/curl"
 SCENE=leer; : > "$LOG"; if bash install.sh --yes > "$T/out" 2>&1; then echo "Prüfsumme wurde nicht geprüft"; exit 1; fi; grep -q 'Prüfsumme stimmt nicht' "$T/out"; nope 'kubectl apply'

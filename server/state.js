@@ -51,7 +51,8 @@ export function build(r) {
     const containers = o.spec.template.spec.containers;
     return {
       kind, ns, name, system: isSystem(ns), want, ready, created: o.metadata.creationTimestamp,
-      images: containers.map(c => ({ container: c.name, image: c.image })),
+      // running: Prüfsumme des Images, das wirklich läuft.
+      images: containers.map(c => ({ container: c.name, image: c.image, running: mine.filter(active).flatMap(p => p.status?.containerStatuses || []).find(s => s.name === c.name)?.imageID?.split('@')[1] })),
       env: containers[0]?.env?.map(e => ({ name: e.name, value: e.value ?? '(aus Secret oder Feld)' })) || [],
       ports: containers.flatMap(c => (c.ports || []).map(p => p.containerPort)),
       problem: ready < want ? mine.map(podProblem).find(Boolean) : undefined,

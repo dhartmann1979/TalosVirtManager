@@ -1,7 +1,7 @@
 // Formulare zum Anlegen und Ändern.
 import { api } from './api.js';
 import { APPS } from './catalog.js';
-import { osBadge, h, field, check, picks, form, toast, icon, bytes, label, moment } from './ui.js';
+import { osBadge, h, field, check, picks, form, toast, icon, bytes, label, moment , put } from './ui.js';
 
 const GB = 2 ** 30;
 let S = () => ({}), reload = () => {};
@@ -21,8 +21,8 @@ export async function newVm() {
     title: 'Neue VM', submit: 'VM anlegen',
     body: h`${noStorage()}
       <div class="grid">${nameField('web01')}${spaces('vms')}</div>
-      <fieldset><legend>Betriebssystem</legend>${picks('image', [...images.map(i => [i.id, h`${osBadge(i.label)} ${i.label}`, `${i.iso ? 'Installations-ISO' : 'Sofort startklar'} · mind. ${i.min.cores} ${i.min.cores === 1 ? 'Kern' : 'Kerne'}, ${i.min.memory} GB RAM, ${i.min.disk} GB`]), ['windows', 'Windows', 'Von ISO installieren'], ['iso', 'Andere ISO', 'Selbst installieren'], ['url', 'Eigenes Abbild', 'qcow2, img oder raw']], images[0].id)}
-        <div data-for="url">${field('Adresse der Datei', 'url', { type: 'url', placeholder: 'https://…' }, 'Der Cluster lädt die Datei von dort herunter.')}</div></fieldset>
+      <fieldset><legend>Betriebssystem</legend>${picks('image', [...images.map(i => [i.id, h`${osBadge(i.label)} ${i.label}`, `${i.iso ? 'Installations-ISO' : 'Sofort startklar'} · mind. ${i.min.cores} ${i.min.cores === 1 ? 'Kern' : 'Kerne'}, ${i.min.memory} GB RAM, ${i.min.disk} GB`]), ['windows', h`${osBadge('Windows')} Eigene Windows-ISO`, 'Adresse selbst angeben'], ['iso', 'Andere ISO', 'Selbst installieren'], ['url', 'Eigenes Abbild', 'qcow2, img oder raw']], images[0].id)}
+        <p class="note" data-image></p><div data-for="url">${field('Adresse der Datei', 'url', { type: 'url', placeholder: 'https://…' }, 'Der Cluster lädt die Datei von dort herunter.')}</div></fieldset>
       <fieldset><legend>Größe</legend>${picks('size', [['klein', 'Klein', '1 Kern, 2 GB'], ['mittel', 'Mittel', '2 Kerne, 4 GB'], ['gross', 'Groß', '4 Kerne, 8 GB'], ['eigen', 'Eigene', 'Selbst festlegen']], 'mittel')}
         <div class="grid"><div data-for="own">${field('CPU-Kerne', 'cores', { type: 'number', min: 1, max: 128, value: 2 })}</div><div data-for="own">${field('Arbeitsspeicher in GB', 'memory', { type: 'number', min: 1, max: 2048, value: 4 })}</div>${field('Festplatte in GB', 'disk', { type: 'number', min: 1, value: 20 })}</div></fieldset>
       <fieldset data-for="login"><legend>Zugang</legend><div class="grid">${field('Benutzername', 'user', { autocomplete: 'off' })}${field('Passwort', 'password', { type: 'password', autocomplete: 'new-password' }, 'Oder unten einen SSH-Schlüssel angeben')}</div>${field('Öffentlicher SSH-Schlüssel', 'sshKeys', { rows: 2, placeholder: 'ssh-ed25519 AAAA…' })}</fieldset>
@@ -34,6 +34,12 @@ export async function newVm() {
         const vis = { url: !preset && img !== 'windows' || img === 'windows', iso: img === 'iso' || img === 'windows', login: !iso, login2: !iso, desktop: Boolean(preset?.desktop), desktopnote: f.elements.desktop.value !== 'none', own: f.elements.size.value === 'eigen' };
         f.querySelectorAll('[data-for]').forEach(el => { el.hidden = !vis[el.dataset.for]; });
         if (SIZES[f.elements.size.value]) [f.elements.cores.value, f.elements.memory.value] = SIZES[f.elements.size.value];
+        const info = f.querySelector('[data-image]'), wanted = preset?.iso ? preset.id : '';
+        info.hidden = !wanted;
+        if (wanted && info.dataset.id !== wanted) {
+          info.dataset.id = wanted; info.textContent = 'Neueste Datei wird ermittelt …';
+          api('GET', `/images/${wanted}`).then(r => { if (info.dataset.id !== wanted) return; put(info, h`Aktuelle Datei: <a href="${r.url}" target="_blank" rel="noopener">${/fwlink/.test(r.url) ? 'Download bei Microsoft' : r.url.split('/').pop()}</a>${preset.windows && h`<br>Testversion mit begrenzter Laufzeit. Es gelten die Lizenzbedingungen von Microsoft.`}`); }).catch(e => { if (info.dataset.id === wanted) info.textContent = e.message; });
+        }
         const clip = f.elements.clipboard, gui = preset?.desktop && f.elements.desktop.value !== 'none';
         if (clip && (!e || e.target.name === 'image' || e.target.name === 'desktop')) clip.checked = Boolean(gui || iso);
         if (e?.target.name === 'desktop' && gui && Number(f.elements.disk.value) < 40) f.elements.disk.value = 40;
@@ -74,13 +80,18 @@ export const snapshotVm = v => form({
 
 export const newApp = () => form({
   title: 'Neue App', submit: 'App starten',
-  body: h`<fieldset><legend>Aus dem Katalog</legend>${picks('catalog', [['', 'Eigene', 'Selbst ausfüllen'], ...Object.entries(APPS).map(([id, a]) => [id, h`${osBadge(a.label)} ${a.label}`, a.about])], '')}</fieldset><div class="grid">${nameField('wiki')}${spaces('apps')}</div>
+  body: h`<fieldset class="cat"><legend>Aus dem Katalog (${Object.keys(APPS).length} Apps)</legend><input type="search" data-catq placeholder="Suchen, zum Beispiel Paperless oder Medien" aria-label="App suchen"><div class="catlist">${picks('catalog', [['', 'Eigene', 'Selbst ausfüllen']], '')}${[...new Set(Object.values(APPS).map(a => a.group))].map(g => h`<section data-group="${g}"><h3>${g}</h3>${picks('catalog', Object.entries(APPS).filter(([, a]) => a.group === g).map(([id, a]) => [id, h`${osBadge(a.label)} ${a.label}`, a.about]), null)}</section>`)}</div></fieldset><div class="grid">${nameField('wiki')}${spaces('apps')}</div>
     ${field('Container-Image', 'image', { placeholder: 'nginx:1.29', autocomplete: 'off' }, 'Aus Docker Hub oder mit vollständiger Adresse, zum Beispiel ghcr.io/name/app:1.2')}
     <div class="grid">${field('Instanzen', 'replicas', { type: 'number', min: 0, max: 100, value: 1 })}${field('Arbeitsspeicher in MB', 'memory', { type: 'number', min: 16, value: 128 }, 'Wird für jede Instanz reserviert')}</div>
     <fieldset><legend>Erreichbarkeit</legend>${picks('expose', [['ClusterIP', 'Nur im Cluster', 'Für andere Apps'], ['NodePort', 'Im Netzwerk', 'Port auf jedem Node'], ['LoadBalancer', 'Eigene Adresse', 'Braucht Load Balancer'], ['none', 'Gar nicht', 'Zum Beispiel für Jobs']], 'ClusterIP')}${field('Port der App', 'port', { type: 'number', min: 1, max: 65535, value: 80 })}</fieldset>
     <details><summary>Dauerhafter Speicher</summary><div>${noStorage()}<div class="grid">${field('Größe in GB', 'volumeSize', { type: 'number', min: 1 }, 'Leer lassen, wenn die App nichts speichern soll')}${field('Pfad im Container', 'volumePath', { placeholder: '/data' })}${classes()}</div>${shared('Nötig für mehrere Instanzen mit gemeinsamem Speicher.')}</div></details>
     <details><summary>Umgebungsvariablen</summary><div><div data-env></div><button type="button" class="btn" data-addenv>${icon('plus')}Variable hinzufügen</button></div></details>`,
   onOpen(f) {
+    // Das Namensfeld bekommt den Fokus, der Katalog darüber soll trotzdem zu sehen sein.
+    requestAnimationFrame(() => f.querySelector('[data-catq]').scrollIntoView({ block: 'end' }));
+    const q = f.querySelector('[data-catq]');
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+    q.addEventListener('input', () => { const t = q.value.trim().toLowerCase(); for (const s of f.querySelectorAll('[data-group]')) { let n = 0; for (const l of s.querySelectorAll('label')) { const hit = !t || `${s.dataset.group} ${l.textContent}`.toLowerCase().includes(t); l.hidden = !hit; if (hit) n++; } s.hidden = !n; } });
     const box = f.querySelector('[data-env]'); box.style.cssText = 'display:grid;gap:8px';
     const add = () => { const d = document.createElement('div'); d.className = 'env'; d.innerHTML = String(h`<input aria-label="Name" placeholder="NAME"><input aria-label="Wert" placeholder="Wert"><button type="button" class="btn icon" aria-label="Entfernen">${icon('x')}</button>`); d.querySelector('button').onclick = () => d.remove(); box.append(d); };
     f.querySelector('[data-addenv]').onclick = () => { add(); box.lastChild.querySelector('input').focus(); }; add();
@@ -88,7 +99,7 @@ export const newApp = () => form({
       const a = e.target.name === 'catalog' && APPS[e.target.value]; if (!a) return;
       for (const k of ['image', 'port', 'memory', 'volumeSize', 'volumePath']) f.elements[k].value = a[k];
       if (!f.elements.name.value) f.elements.name.value = e.target.value;
-      box.replaceChildren(); for (const [k, v] of a.env) { add(); const [n, w] = box.lastChild.querySelectorAll('input'); n.value = k; w.value = v; w.placeholder = 'Selbst festlegen'; w.required = true; } if (!a.env.length) add();
+      box.replaceChildren(); for (const [k, v] of a.env) { add(); const [n, w] = box.lastChild.querySelectorAll('input'); n.value = k; w.value = v || (/SECRET_KEY$/.test(k) ? Array.from(crypto.getRandomValues(new Uint8Array(24)), b => b.toString(16).padStart(2, '0')).join('') : ''); w.placeholder = 'Selbst festlegen'; w.required = true; } if (!a.env.length) add();
       for (const d of f.querySelectorAll('details')) d.open = Boolean(d.querySelector('[name=volumeSize]') && a.volumeSize) || Boolean(a.env.length && d.querySelector('[data-env]'));
     });
   },
@@ -127,12 +138,12 @@ export const newIngress = () => {
   });
 };
 
-export const upgradeNode = n => {
+export const upgradeNode = (n, target) => {
   const old = /^v1\.(\d+)/.exec(n.talos || ''), legacy = old && Number(old[1]) < 14;
   form({
     title: `Talos auf ${n.name} aktualisieren`, submit: 'Upgrade starten',
     body: h`<p>Der Node wird geräumt, aktualisiert und neu gestartet. VMs ziehen um, wenn ihr Speicher das erlaubt. Alle anderen werden heruntergefahren.</p>
-      ${field('Zielversion', 'version', { placeholder: '1.15.0', autofocus: true }, `Installiert ist ${n.talos || 'unbekannt'}. Höchstens eine Nebenversion auf einmal.`)}
+      ${field('Zielversion', 'version', { placeholder: '1.15.0', value: target || '', autofocus: true }, `Installiert ist ${n.talos || 'unbekannt'}. Höchstens eine Nebenversion auf einmal.`)}
       ${legacy ? field('Installer-Image', 'image', { placeholder: 'factory.talos.dev/metal-installer/…:v1.14.9' }, 'Vor Version 1.14 nötig. Es muss deine Systemerweiterungen enthalten.') : h`<p class="soft small">Schematic und Systemerweiterungen des Nodes bleiben erhalten.</p>`}`,
     onSubmit: b => act('POST', `/nodes/${n.name}/upgrade`, b, 'Upgrade gestartet'),
   });
@@ -218,6 +229,6 @@ export const changePassword = () => form({
   onSubmit: v => { if (v.next !== v.again) throw new Error('Die neuen Passwörter stimmen nicht überein.'); return act('POST', '/password', { old: v.old, next: v.next }, 'Passwort geändert, bitte neu anmelden'); },
 });
 export const legal = () => form({ title: 'Info und Rechtliches', body: h`<p><b>TalosVirtManager</b> ist ein eigenständiges Projekt. Keiner der genannten Anbieter unterstützt oder prüft es.</p>
-  <p>Alle Namen, Marken und Logos, zum Beispiel von Ubuntu, Debian, AlmaLinux, Rocky Linux, Fedora, Arch Linux, Alpine Linux, Windows und den Apps im Katalog, gehören ihren jeweiligen Inhabern. Sie dienen nur dazu, das System oder Programm zu benennen. Für ihre Nutzung gelten die Markenregeln der Inhaber.</p>
-  <p>Logo-Dateien: <a href="https://simpleicons.org" target="_blank" rel="noopener">Simple Icons</a> (CC0 1.0). Die Lizenz betrifft die Dateien, nicht die Markenrechte.</p>
+  <p>Alle Namen, Marken und Logos, zum Beispiel von Ubuntu, Debian, AlmaLinux, Rocky Linux, Fedora, Arch Linux, Alpine Linux, CachyOS, Linux Mint, openSUSE, Kali, FreeBSD, Windows und den Apps im Katalog, gehören ihren jeweiligen Inhabern. Sie dienen nur dazu, das System oder Programm zu benennen. Für ihre Nutzung gelten die Markenregeln der Inhaber.</p>
+  <p>Logo-Dateien: <a href="https://simpleicons.org" target="_blank" rel="noopener">Simple Icons</a> (CC0 1.0), das Windows-Zeichen aus <a href="https://devicon.dev" target="_blank" rel="noopener">Devicon</a> (MIT, Copyright 2015 konpa). Die Lizenzen betreffen die Dateien, nicht die Markenrechte.</p>
   <p class="soft">Quellcode: <a href="https://github.com/dhartmann1979/TalosVirtManager" target="_blank" rel="noopener">github.com/dhartmann1979/TalosVirtManager</a></p>` });

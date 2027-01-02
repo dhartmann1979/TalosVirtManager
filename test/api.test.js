@@ -167,6 +167,11 @@ test('App mit Volume, Dienst und Ingress', async () => {
   assert.ok(!(await state()).apps.some(x => x.name === 'halb'));
   for (const p of ['/ingresses/apps/wiki', '/services/apps/wiki2', '/apps/deployment/apps/wiki']) await ok('DELETE', p);
 });
+test('Katalog-App mit Zusatzdienst und mehreren Ordnern', async () => {
+  await ok('POST', '/apps', { name: 'akten', ns: 'apps', catalog: 'paperless', image: 'ghcr.io/paperless-ngx/paperless-ngx:latest', port: 8000, memory: 1024, volumeSize: 20, expose: 'ClusterIP', env: [{ name: 'PAPERLESS_ADMIN_PASSWORD', value: 'nur-fuer-den-test' }] });
+  assert.equal((await state()).apps.find(x => x.name === 'akten').images.length, 2);
+  await ok('DELETE', '/apps/deployment/apps/akten');
+});
 test('Volumes', async () => {
   await ok('POST', '/volumes', { name: 'daten', ns: 'apps', size: 10, storageClass: 'schnell' });
   await state();

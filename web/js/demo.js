@@ -125,7 +125,7 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.8.0', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.9.0', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');
@@ -133,7 +133,11 @@ export async function handle(method, url, b) {
   if (path === '/update/auto') { UPD.auto = b.auto; return {}; }
   if (path === '/update') return { ...UPD };
   if (path === '/prepare') return { ready: true, nodes: S.nodes.map(n => ({ name: n.name, config: false, restart: false })), rollout: null };
-  if (path === '/images') return [...Object.entries(SYSTEMS), ...Object.entries(ISOS)].map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, rec: i.rec, iso: id in ISOS, desktop: /^(ubuntu|debian)/.test(id) }));
+  if (path.startsWith('/talos/versions')) return { latest: '1.15.0', nodes: S.nodes.map(n => ({ name: n.name, version: n.talos, target: n.talos === 'v1.15.0' ? null : '1.15.0' })) };
+  if (path.startsWith('/apps/updates')) return { apps: S.apps.filter(a => !a.system).map((a, i) => ({ kind: a.kind, ns: a.ns, name: a.name, state: i === 0 && !a.updated ? 'newer' : 'current', containers: a.images })) };
+  if (path === '/internet') return { hosts: [{ host: 'github.com', ok: true }] };
+  if (path.startsWith('/images/')) return { url: SYSTEMS[path.slice(8)]?.url || ISOS[path.slice(8)]?.url || 'https://example.com/beispiel-in-der-demo.iso' };
+  if (path === '/images') return [...Object.entries(SYSTEMS), ...Object.entries(ISOS)].map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, rec: i.rec, iso: id in ISOS, windows: Boolean(i.windows), desktop: /^(ubuntu|debian)/.test(id) }));
   if (path === '/disks') return pools();
   if (p[0] === 'backup') return backupCall(method, p, b);
   if (p[0] === 'disks') { if (S.jobs.some(j => j.node === p[1] && j.status === 'running')) fail('Auf diesem Node läuft bereits eine Aktion.'); diskJob(DISKS.nodes.find(n => n.name === p[1]), p, b); return {}; }

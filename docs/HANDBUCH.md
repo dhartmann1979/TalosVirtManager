@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.8.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.9.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -34,7 +34,7 @@ Stand: Version 0.8.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Nam
    ```
 
 2. Die angezeigte Adresse öffnen (`https://NODE-IP:30443`) und die Zertifikatswarnung des Browsers bestätigen.
-3. Mit dem angezeigten Passwort anmelden und es über das Konto-Symbol oben rechts ändern.
+3. Mit dem angezeigten Passwort anmelden und es über das Konto-Symbol unten rechts ändern.
 4. Unter **Einrichtung** prüfen, ob alles auf „Bereit“ steht. Steht dort **Nodes vorbereiten**, klicke darauf.
 5. Unter **VMs** auf **Neue VM** klicken, Namen und Passwort eingeben, **VM anlegen**.
 
@@ -89,34 +89,43 @@ kubectl -n talos-virt-manager get secret talosvirtmanager-admin -o jsonpath='{.d
 
 ![Seite Einrichtung mit der Liste aller Voraussetzungen](bilder/einrichtung.png)
 
-Diese Seite zeigt, ob dem Cluster etwas fehlt. **Bereit** heißt: nichts zu tun. **Fehlt** ist nötig, **Optional** schaltet Zusatzfunktionen frei. Fehlt etwas, steht direkt darunter der passende Befehl oder ein Knopf.
+Die Seite hat drei Reiter: **Prüfen**, **Updates** und **Konto**. Unter *Prüfen* steht, ob dem Cluster etwas fehlt. **Bereit** heißt: nichts zu tun. **Fehlt** ist nötig, **Optional** schaltet Zusatzfunktionen frei. **Erneut prüfen** fragt auch den Internetzugang neu ab.
 
-| Eintrag | Bedeutung |
-|---|---|
-| KubeVirt, CDI | Betrieb von VMs und Laden von Betriebssystemen |
-| Hardware-Virtualisierung | Mindestens ein Node kann VMs ausführen. Fehlt sie, schalte VT-x oder AMD-V im BIOS ein. Läuft Talos selbst in einer VM, brauchst du verschachtelte Virtualisierung |
-| Speicherklasse | Festplatten für VMs und Apps |
-| Talos-API | Nodes neu starten, aktualisieren und Laufwerke verwalten |
-| Zwischenablage in der Konsole | Text zwischen dir und einer VM kopieren |
-| Nodes vorbereitet | Alle Nodes haben, was Longhorn und Messwerte brauchen |
-| Snapshots | VMs sichern und zurücksetzen |
-| Messwerte | Echte Auslastung statt reservierter Mengen |
+Was der Installer ergänzen kann, sammelt **Fehlendes installieren** oben auf der Seite mit dem passenden Befehl. Du führst ihn auf deinem Rechner aus. Mit `-s -- --check` am Ende prüft er nur und ändert nichts. Die Oberfläche installiert diese Teile nicht selbst, dafür bräuchte sie volle Administratorrechte.
+
+| Gruppe | Eintrag | Bedeutung |
+|---|---|---|
+| Nodes | Alle Nodes erreichbar | Jeder Node meldet sich bereit |
+| Nodes | Talos-API | Nodes neu starten, aktualisieren und Laufwerke verwalten |
+| Nodes | Nodes vorbereitet | Alle Nodes haben, was Longhorn und Messwerte brauchen |
+| Virtuelle Maschinen | KubeVirt, CDI | Betrieb von VMs und Laden von Betriebssystemen |
+| Virtuelle Maschinen | Hardware-Virtualisierung | Mindestens ein Node kann VMs ausführen. Fehlt sie, schalte VT-x oder AMD-V im BIOS ein. Läuft Talos selbst in einer VM, brauchst du verschachtelte Virtualisierung |
+| Speicher und Backup | Speicherklasse, Snapshots | Festplatten für VMs und Apps, Stände zum Zurücksetzen |
+| Speicher und Backup | Backup-Ziel | NAS oder Online-Speicher ist eingerichtet und erreichbar |
+| Komfort | Zwischenablage, Messwerte | Text zwischen dir und einer VM kopieren, echte Auslastung |
+| Netzwerk | Internetzugang | Der Cluster erreicht die Quellen für Downloads und Updates |
+| Netzwerk | Webadressen (Ingress) | Ein Ingress-Controller ist vorhanden. Den richtest du selbst ein |
 
 **Nodes vorbereiten** arbeitet einen Node nach dem anderen ab und hält an, sobald etwas schiefgeht. Mit **Anhalten** stoppst du selbst, ein bereits laufender Node wird noch fertig.
 
 ## 5. Übersicht
 
-### Kopfleiste
+### Suche und untere Leiste
 
-![Kopfleiste mit Suche und Symbolen](bilder/kopfleiste.png)
+![Suchfeld am oberen Rand](bilder/kopfleiste.png)
 
-Sie ist auf jeder Seite da:
+**1. Suche über alles.** Findet VMs, Apps, Nodes, Volumes und Freigaben nach Name, Bereich oder Adresse. Die Taste `/` springt hinein, Enter öffnet den ersten Treffer.
 
-1. **Suche über alles.** Findet VMs, Apps, Nodes, Volumes und Freigaben nach Name, Bereich oder Adresse. Die Taste `/` springt hinein, Enter öffnet den ersten Treffer.
-2. **Laufende Arbeiten** wie Backups, Umzüge von Daten und Neustarts.
-3. **Meldungen.** Die Zahl zeigt, wie viel gerade nicht stimmt. Ein Klick führt direkt hin.
-4. **Helles oder dunkles Design.** Dein Browser merkt sich die Wahl.
-5. **Konto.** Passwort ändern und abmelden.
+![Leiste am unteren Rand mit Zustand und Symbolen](bilder/fussleiste.png)
+
+Die Leiste unten ist auf jeder Seite da. Links steht der Zustand des Clusters, rechts die Knöpfe:
+
+1. **Laufende Arbeiten** wie Backups, Umzüge von Daten und Neustarts.
+2. **Meldungen.** Die Zahl zeigt, wie viel gerade nicht stimmt. Ein Klick führt direkt hin.
+3. **Helles oder dunkles Design.** Dein Browser merkt sich die Wahl.
+4. **Konto.** Passwort ändern und abmelden.
+
+Ganz rechts öffnet **Info & Rechtliches** die Hinweise zu Marken und Logos.
 
 ### Startseite
 
@@ -161,8 +170,9 @@ Ein Klick auf eine Spaltenüberschrift sortiert die Liste, ein zweiter dreht die
 
 1. **Name und Bereich** eingeben. Der Bereich ordnet zusammen, was zusammengehört. Neue Bereiche entstehen von selbst.
 2. **Betriebssystem** wählen:
-   - *Ubuntu, Debian, AlmaLinux*: werden geladen und sind sofort startklar.
-   - *Windows* und *Andere ISO*: Adresse der ISO-Datei angeben und das System in der Konsole selbst installieren. Die Windows-Lizenz brauchst du selbst.
+   - *Sofort startklar* (Ubuntu, Debian, AlmaLinux, Rocky, Fedora): wird geladen und läuft ohne Installation.
+   - *Installations-ISO* (unter anderem Windows, CachyOS, Linux Mint, openSUSE, Kali, FreeBSD): die neueste Datei wird geladen, installiert wird in der Konsole.
+   - *Eigene Windows-ISO* und *Andere ISO*: Adresse der ISO-Datei selbst angeben.
    - *Eigenes Abbild*: Adresse einer qcow2-, img- oder raw-Datei.
 3. **Größe** wählen oder unter *Eigene* selbst festlegen.
 4. **Zugang** festlegen: ein Passwort, einen öffentlichen SSH-Schlüssel oder beides.
@@ -194,7 +204,7 @@ Unter **Weitere Einstellungen**:
 
 ### Katalog für Systeme und ISOs
 
-Unter **Neue VM** steht bei jedem System, wie viele Kerne, wie viel RAM und Festplatte es mindestens braucht. Beim Auswählen füllt sich die Größe mit einem Vorschlag, darunter lässt sich nichts anlegen. Installations-ISOs holt der Cluster in der jeweils neuesten Version vom Hersteller. Für Windows gibst du die Adresse deiner ISO selbst an. Das farbige Kürzel neben einer VM zeigt ihr System. Bekannte Systeme und Apps erscheinen mit ihrem Logo, Windows mit einem Kürzel. Rechte und Quellen stehen unter **Info & Rechtliches** unten rechts.
+Unter **Neue VM** steht bei jedem System, wie viele Kerne, wie viel RAM und Festplatte es mindestens braucht. Beim Auswählen füllt sich die Größe mit einem Vorschlag, darunter lässt sich nichts anlegen. Installations-ISOs holt der Cluster in der jeweils neuesten Version vom Hersteller. Windows Server 2025, Windows Server 2022 und Windows 11 Enterprise sind **Testversionen** von Microsoft mit begrenzter Laufzeit, es gelten deren Lizenzbedingungen. Das farbige Kürzel neben einer VM zeigt ihr System. Die meisten Systeme und Apps erscheinen mit ihrem Logo, der Rest mit einem Kürzel. Rechte und Quellen stehen unter **Info & Rechtliches** unten rechts.
 
 ## 7. Konsole
 
@@ -286,7 +296,12 @@ In den Details kannst du die App **neu starten**, die **Version ändern**, **ska
 
 ### App-Katalog
 
-Unter **Neue App** wählst du oben eine Vorlage. Image, Port, Arbeitsspeicher und Speicherpfad sind dann ausgefüllt. Datenbanken verlangen zusätzlich ein Passwort.
+Unter **Neue App** wählst du oben eine Vorlage, nach Gruppen sortiert und mit Suche. Darunter sind Paperless-ngx, Paperless-AI, Plex, Jellyfin, Sonarr, Radarr, Nextcloud, Home Assistant und Datenbanken. Image, Port, Arbeitsspeicher und Speicher sind dann ausgefüllt, Passwörter legst du selbst fest.
+
+- **Paperless-ngx** bringt Redis gleich mit. Anmelden mit `admin` und deinem Passwort.
+- **Paperless-AI** richtet beim ersten Öffnen Konto, Paperless-Adresse und KI-Anbieter ein. Im selben Bereich ist die Adresse `http://NAME:8000`.
+- **Plex, Jellyfin, Emby:** Filme und Musik liegen im Volume der App. Ein vorhandenes NAS wird noch nicht eingebunden. Suche im Heimnetz und DLNA gehen nicht.
+- **UniFi** braucht eine eigene MongoDB, **Vaultwarden** eine Adresse mit HTTPS.
 
 ## 9. Nodes
 
@@ -476,8 +491,8 @@ Lege zuerst eine Freigabe an, *Nur im Cluster* genügt. Dann auf **Webadresse** 
 **Wer sich anmelden kann, steuert den ganzen Cluster samt Nodes.** Deshalb:
 
 - Port 30443 nur im internen Netz oder über ein VPN erreichbar machen, nie direkt aus dem Internet.
-- Das erzeugte Passwort über das Konto-Symbol oben rechts ersetzen. Es braucht mindestens 12 Zeichen, und alle anderen Anmeldungen enden dabei.
-- An fremden Rechnern abmelden: Konto-Symbol oben rechts, **Abmelden**.
+- Das erzeugte Passwort über das Konto-Symbol unten rechts ersetzen. Es braucht mindestens 12 Zeichen, und alle anderen Anmeldungen enden dabei.
+- An fremden Rechnern abmelden: Konto-Symbol unten rechts, **Abmelden**.
 
 **Eigenes Zertifikat** hinterlegen, es gilt nach spätestens zehn Minuten:
 
@@ -508,7 +523,14 @@ VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
 
 ### Aktualisieren aus der Oberfläche
 
-Unter **Einrichtung** zeigt **Aktualisieren**, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. **Automatisch aktualisieren** ist ab Werk an und lässt sich dort abschalten. Damit bestimmt, wer im GitHub-Repo Veröffentlichungen anlegen darf, welche Version in deinem Cluster läuft. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
+Unter **Einrichtung**, Reiter **Updates**, steht, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. **Automatisch aktualisieren** ist ab Werk an und lässt sich dort abschalten. Damit bestimmt, wer im GitHub-Repo Veröffentlichungen anlegen darf, welche Version in deinem Cluster läuft. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
+
+### Talos und Apps aktualisieren
+
+Im selben Reiter **Updates**:
+
+- **Talos auf den Nodes** zeigt je Node die installierte Version und das nächste Ziel, höchstens eine Nebenversion weiter. Der Knopf öffnet das Upgrade mit ausgefüllter Zielversion. Aktualisiere einen Node nach dem anderen.
+- **Apps** prüft, ob es zum selben Tag ein neueres Image gibt. **Aktualisieren** rollt genau dieses Image aus und schreibt seine Prüfsumme in die App. Ein Wechsel auf eine neue Hauptversion (etwa von `postgres:18` auf `postgres:19`) passiert dabei nicht. Sichere vorher die Daten: Manche Apps bauen sie beim Update um. Images aus Registries in deinem eigenen Netz werden nicht geprüft.
 
 ## 15. Hilfe bei Problemen
 

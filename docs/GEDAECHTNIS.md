@@ -2,6 +2,17 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Mehr Systeme und Apps, Leiste unten (02.01.2027, Version 0.9.0)
+
+- **Leiste unten** (Wunsch): Zustand links, Arbeiten, Meldungen, Design, Konto und „Info & Rechtliches“ rechts. Oben bleibt nur die Suche.
+- **Windows** kommt als Testversion aus dem Microsoft Evaluation Center (Server 2025 und 2022, Windows 11 Enterprise, deutsch). Der Server liest den Link von der Seite, sonst gilt die hinterlegte Weiterleitung.
+- **CachyOS** und weitere ISOs: neueste Datei aus dem Verzeichnis oder der Prüfsummen-Liste des Herstellers. Das Formular zeigt sie an.
+- **App-Katalog** nach dem Vorbild von Unraid, mit Gruppen und Suche. `mounts` sind Unterordner eines Volumes, `side` Zusatzdienste im selben Pod (Paperless mit Redis). Beides kommt nur aus dem Katalog. `enableServiceLinks` ist aus, sonst liest Paperless `PAPERLESS_PORT` falsch.
+- **Logos:** Simple Icons, Windows aus Devicon (MIT). Manche Apps haben dort keines und zeigen ein Kürzel.
+- **Einrichtung** hat die Reiter Prüfen, Updates, Konto. Fehlendes installiert weiter der Installer (neu: `--check`), weil die Oberfläche sonst volle Administratorrechte bräuchte.
+- **Updates** (`server/versions.js`): Talos-Ziel aus den GitHub-Veröffentlichungen, je Schritt eine Nebenversion. Apps: Prüfsumme des Tags in der Registry gegen das laufende Image, Update schreibt `tag@sha256`. Registries im eigenen Netz werden nicht abgefragt.
+- **Noch nicht geprüft:** Updates für Apps und Talos auf einem echten Cluster, Start der Apps und ISOs auf einem echten Cluster, ISO-Ermittlung vom Server aus.
+
 ## Aufgeräumte Oberfläche (02.01.2027, Version 0.8.0)
 
 Auftrag des Nutzers: Optik aufgeräumter, intuitiver, professionell und hübsch. Farbwelt Navy aus 0.7.0 bleibt.
