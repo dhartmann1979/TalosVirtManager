@@ -268,3 +268,11 @@ test('Talos-Update: alle Erweiterungen des Nodes müssen für die Zielversion vo
   assert.deepEqual(modules(list), ['iscsi-tools', 'nvidia']);
   assert.deepEqual(lacking(schematic(list, []), [{ name: 'siderolabs/iscsi-tools' }]), ['siderolabs/nvidia']);
 });
+
+test('Eigene Adresse per DHCP: nur mit kube-vip, mit eigener Klasse', () => {
+  const f = { name: 'web', ns: 'apps', type: 'LoadBalancer', port: 80 }, sel = { app: 'web' };
+  const s = m.service({ ...f, dhcp: true }, sel);
+  assert.equal(s.metadata.annotations['kube-vip.io/loadbalancerIPs'], '0.0.0.0'); assert.equal(s.spec.loadBalancerClass, 'kube-vip.io/kube-vip-class');
+  assert.equal(m.service(f, sel).spec.loadBalancerClass, undefined);
+  assert.equal(m.service({ ...f, type: 'NodePort', dhcp: true }, sel).spec.loadBalancerClass, undefined);
+});

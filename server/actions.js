@@ -130,7 +130,7 @@ export const routes = {
 
   // Container und Apps
   'POST /apps': async (p, b) => {
-    const objects = m.app(b), made = [];
+    const objects = m.app({ ...b, dhcp: (await state()).setup.dhcp }), made = [];
     protect(b.ns); await ensureNamespace(b.ns);
     try { for (const [kind, o] of objects) { await post(url(kind, b.ns), o); made.push(url(kind, b.ns, o.metadata.name)); } } catch (e) {
       for (const path of made.reverse()) await del(path, { propagationPolicy: 'Background' }).catch(() => {});
@@ -212,7 +212,7 @@ export const routes = {
     let sel;
     if (type === 'vm') sel = s.vms.find(v => v.ns === b.ns && v.name === target)?.selector;
     else if (APP.includes(type)) sel = (await get(url(type, m.name(b.ns, 'Bereich'), target))).spec.selector.matchLabels;
-    return post(url('service', b.ns), m.service(b, sel));
+    return post(url('service', b.ns), m.service({ ...b, dhcp: s.setup.dhcp }, sel));
   },
   'DELETE /services/:ns/:name': p => { protect(p.ns); return del(url('service', p.ns, p.name)); },
   'POST /ingresses': (p, b) => { const o = m.ingress(b); return post(url('ingress', b.ns), o); },

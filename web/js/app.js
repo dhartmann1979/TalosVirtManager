@@ -294,6 +294,7 @@ function checks() {
     { group: 'Komfort', install: true, title: 'Messwerte', ok: s.metrics, good: 'Auslastung der Nodes wird gemessen.', text: 'Ohne metrics-server zeigt die Oberfläche statt der Auslastung die reservierten Mengen. Der Installer richtet ihn ein.', cmd: INSTALL },
     { group: 'Speicher und Backup', title: 'Backup-Ziel', ok: Boolean(B?.target?.url && B.target.ready), good: 'Backups sind möglich.', text: B?.target?.url ? `Das Ziel ist nicht erreichbar. ${B.target.error || ''}` : 'Noch kein Ziel eingerichtet. Ohne Backup sind Daten bei einem Ausfall weg.', html: h`<a class="btn" href="#backup">Zu den Backups</a>` },
     { group: 'Netzwerk', title: 'Internetzugang', ok: Boolean(N?.hosts) && !down.length, busy: !N, need: Boolean(down.length), good: 'Alle Quellen für Downloads und Updates sind erreichbar.', text: !N ? 'Wird geprüft …' : N.failed ? N.failed : `Nicht erreichbar: ${down.join(', ')}. Prüfe DNS, Firewall und Proxy.` },
+    { group: 'Netzwerk', title: 'Eigene IP per DHCP', ok: Boolean(s.dhcp), good: 'Apps mit „Eigene Adresse“ bekommen ihre IP vom Router.', text: 'Ohne diesen Zusatz braucht „Eigene Adresse“ einen eigenen Load Balancer. Dieser Befehl richtet die Vergabe per DHCP ein:', cmd: `${INSTALL} -s -- --dhcp` },
     { group: 'Netzwerk', title: 'Webadressen (Ingress)', ok: S.ingressClasses.length > 0, good: `Vorhanden: ${S.ingressClasses.join(', ')}.`, text: 'Ohne Ingress-Controller sind Apps nur über Port oder eigene Adresse erreichbar, nicht unter einem Namen. Den Controller richtest du selbst ein.' },
   ];
 }

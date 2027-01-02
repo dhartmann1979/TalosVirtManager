@@ -194,7 +194,7 @@ export function app(f) {
       },
     },
   }]);
-  if (port && f.expose && f.expose !== 'none') out.push(['service', service({ name: n, ns, type: f.expose, port, targetPort: port }, labels)]);
+  if (port && f.expose && f.expose !== 'none') out.push(['service', service({ name: n, ns, type: f.expose, port, targetPort: port, dhcp: f.dhcp }, labels)]);
   return out;
 }
 
@@ -208,9 +208,12 @@ export function service(f, selector) {
   if (!['ClusterIP', 'NodePort', 'LoadBalancer'].includes(f.type)) fail('Art der Freigabe auswählen.');
   if (!selector || !Object.keys(selector).length) fail('Ziel auswählen.');
   const port = int(f.port, 1, 65535, 'Port'), protocol = f.protocol === 'UDP' ? 'UDP' : 'TCP';
+  // Mit kube-vip aus dem Installer: „0.0.0.0“ heißt, die Adresse kommt per DHCP. Die Klasse hält andere Load Balancer heraus.
+  const dhcp = f.type === 'LoadBalancer' && f.dhcp === true, metadata = meta(name(f.name), name(f.ns, 'Bereich'));
+  if (dhcp) metadata.annotations = { ...metadata.annotations, 'kube-vip.io/loadbalancerIPs': '0.0.0.0' };
   return {
-    apiVersion: 'v1', kind: 'Service', metadata: meta(name(f.name), name(f.ns, 'Bereich')),
-    spec: { type: f.type, selector, ports: [{ name: portName(port), port, targetPort: int(f.targetPort || port, 1, 65535, 'Zielport'), protocol }] },
+    apiVersion: 'v1', kind: 'Service', metadata,
+    spec: { ...(dhcp && { loadBalancerClass: 'kube-vip.io/kube-vip-class' }), type: f.type, selector, ports: [{ name: portName(port), port, targetPort: int(f.targetPort || port, 1, 65535, 'Zielport'), protocol }] },
   };
 }
 export function ingress(f) {

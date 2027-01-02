@@ -8,6 +8,7 @@ set -euo pipefail
 GH="https://github.com" RAW="https://raw.githubusercontent.com" SELF="dhartmann1979/TalosVirtManager"
 NS=talos-virt-manager
 YES=0 KUBEVIRT=1 STORAGE=1 METRICS=1 TALOS=1 RESTART=ask UNINSTALL=0 CHECK=0
+DHCP=0
 
 # Geprüfte Versionen. Jede Datei wird vor dem Anwenden mit ihrer Prüfsumme verglichen.
 KV="$GH/kubevirt/kubevirt/releases/download/v1.10.0"
@@ -26,6 +27,7 @@ Optionen:
   --no-kubevirt     KubeVirt und CDI nicht installieren
   --no-storage      Longhorn und Snapshots nicht installieren
   --no-metrics      Messwerte (metrics-server) nicht installieren
+  --dhcp            Apps mit „Eigene Adresse“ bekommen ihre IP per DHCP vom Router (kube-vip)
   --no-talos-api    Talos-API nicht freischalten (keine Node- und Laufwerksverwaltung)
   --uninstall       TalosVirtManager entfernen. VMs, Apps, KubeVirt, CDI und Longhorn bleiben.
 T
@@ -49,6 +51,56 @@ fetch() {
 # Serverseitig: Die Definitionen von KubeVirt sind für das gewöhnliche „apply“ zu groß.
 apply() { kubectl apply --server-side --force-conflicts -f "$TMP/$1"; }
 has() { kubectl get "$@" >/dev/null 2>&1; }
+# Nur Dienste mit dieser Klasse: Ein vorhandener Load Balancer (etwa MetalLB) bleibt unberührt.
+dhcp_manifest() {
+  cat <<'Y'
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: kube-vip-dhcp, namespace: kube-system }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: kube-vip-dhcp }
+rules:
+  - { apiGroups: [""], resources: [services/status], verbs: [update] }
+  - { apiGroups: [""], resources: [services, endpoints], verbs: [list, get, watch, update] }
+  - { apiGroups: [""], resources: [nodes], verbs: [list, get, watch, update, patch] }
+  - { apiGroups: [""], resources: [pods], verbs: [list] }
+  - { apiGroups: [coordination.k8s.io], resources: [leases], verbs: [list, get, watch, update, create] }
+  - { apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [list, get, watch, update] }
+  - { apiGroups: [networking.k8s.io], resources: [servicecidrs], verbs: [list, get, watch] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: kube-vip-dhcp }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: kube-vip-dhcp }
+subjects: [{ kind: ServiceAccount, name: kube-vip-dhcp, namespace: kube-system }]
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: kube-vip-dhcp, namespace: kube-system }
+spec:
+  selector: { matchLabels: { app: kube-vip-dhcp } }
+  template:
+    metadata: { labels: { app: kube-vip-dhcp } }
+    spec:
+      serviceAccountName: kube-vip-dhcp
+      hostNetwork: true
+      tolerations: [{ operator: Exists }]
+      containers:
+        - name: kube-vip
+          image: ghcr.io/kube-vip/kube-vip:v1.3.3@sha256:6ffacb684a7931640c402e41c027e3a45ec687df648eb3ade28943893248312f
+          args: [manager]
+          env:
+            - { name: vip_arp, value: "true" }
+            - { name: svc_enable, value: "true" }
+            - { name: svc_election, value: "true" }
+            - { name: lb_class_only, value: "true" }
+            - { name: lb_class_name, value: kube-vip.io/kube-vip-class }
+            - { name: vip_nodename, valueFrom: { fieldRef: { fieldPath: spec.nodeName } } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL], add: [NET_ADMIN, NET_RAW] } }
+Y
+}
 
 main() {
   for a in "$@"; do
@@ -56,6 +108,7 @@ main() {
       --check) CHECK=1 ;;
       --yes|-y) YES=1 ;;
       --restart-nodes) RESTART=1 ;;
+      --dhcp) DHCP=1 ;;
       --no-kubevirt) KUBEVIRT=0 ;;
       --no-storage) STORAGE=0 ;;
       --no-metrics) METRICS=0 ;;
@@ -88,6 +141,9 @@ main() {
   [ -n "$(kubectl get storageclass -o name 2>/dev/null)" ] && has_storage=1
   has crd volumesnapshots.snapshot.storage.k8s.io && has_snap=1
   has apiservice v1beta1.metrics.k8s.io && has_metrics=1
+  local has_dhcp=0 DO_DHCP=0
+  has -n kube-system daemonset kube-vip-dhcp && has_dhcp=1
+  if [ "$DHCP" = 1 ] && [ "$has_dhcp" = 0 ]; then DO_DHCP=1; fi
 
   # Bestehendes KubeVirt: fehlt die Funktion für die Zwischenablage?
   GATES="" KVCR="" ADD_GATE=0
@@ -123,6 +179,7 @@ main() {
     state "$has_storage" "Speicherklasse"
     state "$has_snap" "Snapshots"
     state "$has_metrics" "Messwerte (metrics-server)"
+    state "$has_dhcp" "Eigene IP per DHCP (freiwillig, --dhcp)"
     state "$TALOS_OK" "Talos-API${TALOS_SKIP:+: $TALOS_SKIP}"
     note ""
     note "Nichts geändert. Ohne --check ergänzt der Installer, was fehlt."
@@ -139,6 +196,7 @@ main() {
   elif [ "$DO_STORAGE" = 1 ]; then note "Longhorn 1.13.1 als Speicher für VMs und Apps, dazu Snapshots"
   elif [ "$STORAGE" = 1 ]; then note "Speicher wird übersprungen: Longhorn braucht Zugriff auf die Talos-API"; fi
   [ "$DO_METRICS" = 0 ] || note "metrics-server 0.9.2 mit geprüften Zertifikaten für die Auslastung der Nodes"
+  [ "$DO_DHCP" = 0 ] || note "kube-vip 1.3.3: Dienste mit „Eigene Adresse“ holen ihre IP per DHCP (läuft im Netzwerk der Nodes)"
   if [ -n "$CPS" ]; then note "Talos-API für diesen Namespace freischalten (Rolle os:admin) auf: $(echo "$CPS" | tr '\n' ' ')"; fi
   if [ -n "$TALOS_SKIP" ]; then note "Talos-API wird übersprungen: $TALOS_SKIP"; fi
   confirm "Fortfahren?" || { echo "Abgebrochen, nichts geändert."; exit 0; }
@@ -256,6 +314,13 @@ Y
 
   say "TalosVirtManager"
   apply app.yaml
+
+  if [ "$DO_DHCP" = 1 ]; then
+    say "Eigene IP per DHCP"
+    dhcp_manifest > "$TMP/dhcp.yaml"
+    apply dhcp.yaml
+    kubectl -n kube-system rollout status daemonset/kube-vip-dhcp --timeout=300s
+  fi
 
   if [ -n "$CPS" ]; then
     say "Talos-API freischalten"

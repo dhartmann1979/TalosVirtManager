@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.9.5. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.9.6. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -279,6 +279,16 @@ Die App hält höchstens 240 Bilder fest, nur im Browser und nur, solange die Ko
 ![Liste der Apps, eine davon mit Fehler](bilder/apps.png)
 
 Eine App ist ein Container-Programm. Die Spalte **Erreichbar über** zeigt die Adresse. Bei einer Störung steht die Ursache direkt im Status, hier lässt sich ein Image nicht laden. Systemdienste sind ausgeblendet, das Kästchen unter der Liste zeigt sie an.
+
+### Eigene IP vom Router (DHCP)
+
+Damit eine App eine eigene Adresse in deinem Netz bekommt, führst du einmal den Installer mit dem Zusatz `--dhcp` aus:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main/install.sh | bash -s -- --dhcp
+```
+
+Er richtet **kube-vip** ein. Danach fragt jede Freigabe mit **Eigene Adresse** beim Router eine IP an. Sie erscheint unter **Erreichbar über**, und **Öffnen** nutzt sie. Jede Freigabe zeigt sich im Router als eigenes Gerät. Freigaben, die schon vorher angelegt waren, löschst du und legst sie neu an. In virtuellen Netzen muss der Switch mehrere MAC-Adressen je Anschluss erlauben.
 
 ### Eine App öffnen
 

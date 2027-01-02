@@ -163,7 +163,7 @@ export function build(r) {
       kubevirt: r.vms !== null, cdi: r.dvs !== null, snapshots: r.snapshots !== null, snapshotClass: Boolean(r.snapshotClasses?.length),
       sidecar: (r.kubevirts || []).some(k => k.spec?.configuration?.developerConfiguration?.featureGates?.includes('Sidecar')),
       kvm: nodes.some(n => n.kvm), storage: classes.length > 0, defaultClass: classes.some(c => c.default), metrics: r.metrics !== null,
-      talosApi: r.talosApi !== null, longhorn: r.namespaces.some(n => n.metadata.name === 'longhorn-system'),
+      talosApi: r.talosApi !== null, dhcp: r.daemonsets.some(d => d.metadata.namespace === 'kube-system' && d.metadata.name === 'kube-vip-dhcp'), longhorn: r.namespaces.some(n => n.metadata.name === 'longhorn-system'),
     },
   };
 }

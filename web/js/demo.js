@@ -32,7 +32,7 @@ const S = {
   services: [svc('nextcloud', 'apps', 'ClusterIP', 80, undefined, ['nextcloud']), svc('postgres', 'apps', 'ClusterIP', 5432, undefined, ['postgres']), svc('grafana', 'apps', 'NodePort', 3000, 31300, ['grafana']), svc('homeassistant', 'vms', 'LoadBalancer', 8123, 30812, ['homeassistant'], ['192.168.10.50']), svc('win-rdp', 'vms', 'NodePort', 3389, 30389, ['win-buero'])],
   ingresses: [{ ns: 'apps', name: 'cloud', class: 'traefik', tls: true, address: ['192.168.10.51'], rules: [{ host: 'cloud.example.com', path: '/', service: 'nextcloud', port: 80 }], created: at(20000) }],
   events: [{ at: at(3), count: 14, reason: 'Failed', message: 'Image "ghcr.io/paperless-ngx/paperless-ngx:2.21" wurde nicht gefunden.', ns: 'apps', kind: 'Pod', name: 'paperless' }, { at: at(47), count: 1, reason: 'Unhealthy', message: 'Readiness probe failed: connection refused', ns: 'apps', kind: 'Pod', name: 'grafana' }],
-  setup: { kubevirt: true, cdi: true, snapshots: true, snapshotClass: true, sidecar: true, kvm: true, storage: true, defaultClass: true, metrics: true, talosApi: true, talosReady: true, longhorn: true },
+  setup: { kubevirt: true, dhcp: true, cdi: true, snapshots: true, snapshotClass: true, sidecar: true, kvm: true, storage: true, defaultClass: true, metrics: true, talosApi: true, talosReady: true, longhorn: true },
 };
 S.volumes.find(v => v.class === 'lokal').expandable = false;
 
@@ -125,7 +125,7 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.9.5', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.9.6', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');

@@ -166,6 +166,15 @@ test('App mit Volume, Dienst und Ingress', async () => {
   assert.equal((await call('POST', '/apps', { name: 'halb', ns: 'apps', image: 'x', port: 80, expose: 'ClusterIP' })).status, 409);
   assert.ok(!(await state()).apps.some(x => x.name === 'halb'));
   for (const p of ['/ingresses/apps/wiki', '/services/apps/wiki2', '/apps/deployment/apps/wiki']) await ok('DELETE', p);
+  // Das kube-vip-Manifest aus dem Installer nimmt der API-Server an, und danach fragt „Eigene Adresse“ per DHCP an.
+  const dhcp = fs.readFileSync(new URL('../install.sh', import.meta.url), 'utf8').split("dhcp_manifest() {\n  cat <<'Y'\n")[1].split('\nY\n')[0];
+  apply(parseAllDocuments(dhcp).map(d => d.toJS()));
+  await sleep(1600); assert.equal((await state()).setup.dhcp, true);
+  await ok('POST', '/apps', { name: 'heim', ns: 'apps', image: 'nginx:1.29', replicas: 1, port: 80, expose: 'LoadBalancer' });
+  const svc = kubectl(['-n', 'apps', 'get', 'service', 'heim', '-o', 'yaml']);
+  assert.match(svc, /loadBalancerClass: kube-vip.io\/kube-vip-class/); assert.match(svc, /kube-vip.io\/loadbalancerIPs: 0.0.0.0/);
+  await ok('DELETE', '/services/apps/heim'); await ok('DELETE', '/apps/deployment/apps/heim');
+  kubectl(['-n', 'kube-system', 'delete', 'daemonset', 'kube-vip-dhcp']);
 });
 test('Katalog-App mit Zusatzdienst und mehreren Ordnern', async () => {
   await ok('POST', '/apps', { name: 'akten', ns: 'apps', catalog: 'paperless', image: 'ghcr.io/paperless-ngx/paperless-ngx:latest', port: 8000, memory: 1024, volumeSize: 20, expose: 'ClusterIP', env: [{ name: 'PAPERLESS_ADMIN_PASSWORD', value: 'nur-fuer-den-test' }] });
