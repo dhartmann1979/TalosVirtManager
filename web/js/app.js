@@ -1,5 +1,6 @@
 import { api, demo } from './api.js';
 import { osBadge, hasBadge, h, $, put, icon, status, bytes, num, ago, moment, label, toast, confirm, form, showText } from './ui.js';
+import { openUrl, hasWeb } from './openurl.js';
 import * as F from './forms.js';
 import * as C from './console.js';
 
@@ -180,7 +181,7 @@ const VIEWS = {
       const by = { Name: a => a.name, Status: a => appStatus(a)[1], Instanzen: a => a.want };
       return list.length ? cells(['Name', 'Status', 'Instanzen', h`<span class="img">Image</span>`, 'Erreichbar über', ''], sorted(list, by).map(a => {
         const svc = S.services.filter(s => s.ns === a.ns && s.targets.includes(a.name));
-        return h`<tr data-open="${open('app', a)}"><td><div class="nm">${appBadge(a)}<div>${link('app', a)}<br><span class="soft small">${a.ns}</span></div></div></td>${td('Status', status(appStatus(a)))}${td('Instanzen', `${a.ready} / ${a.want}`)}${td('Image', a.images.map(i => i.image.replace(/@sha256.*/, '')).join(', '))}${td('Erreichbar über', svc.length ? svc.flatMap(reach).slice(0, 2).map(x => h`<div>${x}</div>`) : '–')}<td class="acts"><div class="row">${iconBtn('restartApp', open('app', a), `${a.name} neu starten`, 'again')}</div></td></tr>`;
+        return h`<tr data-open="${open('app', a)}"><td><div class="nm">${appBadge(a)}<div>${link('app', a)}<br><span class="soft small">${a.ns}</span></div></div></td>${td('Status', status(appStatus(a)))}${td('Instanzen', `${a.ready} / ${a.want}`)}${td('Image', a.images.map(i => i.image.replace(/@sha256.*/, '')).join(', '))}${td('Erreichbar über', svc.length ? svc.flatMap(reach).slice(0, 2).map(x => h`<div>${x}</div>`) : '–')}<td class="acts"><div class="row">${openBtn(a)}${iconBtn('restartApp', open('app', a), `${a.name} neu starten`, 'again')}</div></td></tr>`;
       }), by) : nothing();
     },
   },
@@ -299,6 +300,13 @@ function reach(s) {
   return s.ports.map(p => s.type === 'LoadBalancer' ? s.external.length ? `${s.external[0]}:${p.port}` : 'Wartet auf Adresse' : s.type === 'NodePort' ? `${ip}:${p.node}` : `${s.name}.${s.ns}:${p.port}`);
 }
 
+/** „Öffnen“ führt zur Weboberfläche. Ist die App noch nicht erreichbar, legt derselbe Platz die Freigabe an. */
+function openBtn(a) {
+  const url = openUrl(a, S);
+  if (url) return h`<a class="btn main" href="${url}" target="_blank" rel="noopener" title="${url}">${icon('external')}Öffnen</a>`;
+  return hasWeb(a) && h`<button class="btn" data-act="shareApp" data-id="${open('app', a)}" title="Noch nicht im Netzwerk erreichbar">${icon('net')}Freigeben</button>`;
+}
+
 // Detailbereich
 const facts = rows => h`<dl class="facts">${rows.filter(r => r && r[1] !== undefined && r[1] !== '').map(([k, v]) => h`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`;
 const lookup = { vm: 'vms', app: 'apps', node: 'nodes', volume: 'volumes', service: 'services', ingress: 'ingresses' };
@@ -318,7 +326,7 @@ const DETAIL = {
   },
   app(a) {
     const svc = S.services.filter(s => s.ns === a.ns && s.targets.includes(a.name));
-    return [appStatus(a), h`<div class="row">${btn('restartApp', 'Neu starten', { ic: 'again' })}${btn('imageApp', 'Version ändern')}${a.kind !== 'daemonset' && btn('scaleApp', 'Skalieren')}</div>
+    return [appStatus(a), h`<div class="row">${openBtn(a)}${btn('restartApp', 'Neu starten', { ic: 'again' })}${btn('imageApp', 'Version ändern')}${a.kind !== 'daemonset' && btn('scaleApp', 'Skalieren')}</div>
       ${a.problem && h`<p class="note bad">${a.problem.message || a.problem.reason}</p>`}
       ${facts([['Art', kindName[a.kind]], ['Image', a.images.map(i => h`<div>${i.image}</div>`)], ['Instanzen', `${a.ready} von ${a.want} bereit`], ['Erreichbar über', svc.length ? svc.flatMap(reach).map(x => h`<div>${x}</div>`) : 'Nicht freigegeben'], ['Angelegt', ago(a.created)]])}
       <section><h2>Instanzen</h2>${a.pods.length ? h`<ul class="list">${a.pods.map(p => h`<li><div><b>${p.name}</b><br><span class="soft small">${p.node || 'Noch kein Node'}, ${p.ready ? 'bereit' : p.phase === 'Terminating' ? 'wird beendet' : 'nicht bereit'}${p.restarts ? `, ${p.restarts} Neustarts` : ''}</span></div><button class="btn" data-act="logs" data-id="${p.name}">Protokoll</button></li>`)}</ul>` : h`<p class="soft">Keine laufende Instanz.</p>`}</section>
@@ -469,6 +477,7 @@ const ACT = {
   theme: () => { const light = document.documentElement.dataset.theme !== 'light'; document.documentElement.dataset.theme = light ? 'light' : 'dark'; try { localStorage.setItem('tvm-theme', light ? 'hell' : 'dunkel'); } catch { /* nur für diese Sitzung */ } draw(); },
   bulk: () => { const kind = $('bulk').value; if (!kind) throw new Error('Wähle zuerst eine Aktion.'); return runBulk(kind, S.vms.filter(v => picked.has(open('vm', v)))); },
   tiles: () => layout(true), rows: () => layout(false), show: (v, id) => openPanel(id),
+  shareApp: a => F.newService(a),
   newVm: F.newVm, newApp: F.newApp, newVolume: F.newVolume, newService: F.newService, newIngress: F.newIngress, password: F.changePassword,
   logout: async () => { await api('POST', '/logout', {}); login(); },
   job: (_, id) => showText('Verlauf', async () => (await api('GET', `/jobs/${id}`)).text),

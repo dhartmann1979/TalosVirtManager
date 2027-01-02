@@ -12,7 +12,7 @@ const spaces = value => h`${field('Bereich', 'ns', { value, list: 'spaces', auto
 const classes = vm => field('Speicherklasse', 'storageClass', { value: '', options: [['', `Standard${(c => c ? ` (${c.name})` : '')((vm && S().classes.find(c => c.forVms)) || S().classes.find(c => c.default))}`], ...S().classes.map(c => [c.name, c.name])] });
 const shared = (hint, on = false) => check('Auf mehreren Nodes gleichzeitig nutzbar', 'shared', on, hint);
 const noStorage = () => S().setup.storage ? '' : h`<p class="note bad">Es gibt noch keine Speicherklasse im Cluster. Ohne sie bleibt der Speicher auf „Wartet“. Mehr dazu unter „Einrichtung“.</p>`;
-const nameField = ph => field('Name', 'name', { placeholder: ph, autocomplete: 'off', autofocus: true, maxlength: 50 }, 'Kleinbuchstaben, Ziffern und Bindestriche');
+const nameField = (ph, value = '') => field('Name', 'name', { placeholder: ph, value, autocomplete: 'off', autofocus: true, maxlength: 50 }, 'Kleinbuchstaben, Ziffern und Bindestriche');
 
 const SIZES = { klein: [1, 2], mittel: [2, 4], gross: [4, 8], eigen: null };
 export async function newVm() {
@@ -116,13 +116,13 @@ export const imageApp = a => form({
 export const newVolume = () => form({ title: 'Neues Volume', submit: 'Volume anlegen', body: h`${noStorage()}<div class="grid">${nameField('daten')}${spaces('apps')}${field('Größe in GB', 'size', { type: 'number', min: 1, value: 10 })}${classes()}</div>${shared('Die Speicherklasse muss das unterstützen.')}`, onSubmit: b => act('POST', '/volumes', b, `Volume ${b.name} angelegt`) });
 export const growVolume = v => form({ title: `${v.name} vergrößern`, submit: 'Vergrößern', body: field('Neue Größe in GB', 'size', { type: 'number', min: Math.ceil(v.size / GB) + 1, value: Math.ceil(v.size / GB) + 10 }, `Aktuell ${bytes(v.size)}. Verkleinern ist nicht möglich.`), onSubmit: b => act('POST', `/volumes/${v.ns}/${v.name}/expand`, b, 'Volume wird vergrößert') });
 
-export const newService = () => {
+export const newService = app => {
   const s = S(), targets = [...s.vms.map(v => ['vm', v]), ...s.apps.filter(a => !a.system).map(a => [a.kind, a])];
   form({
     title: 'Freigabe anlegen', submit: 'Freigabe anlegen',
-    body: h`${field('Ziel', 'to', { options: targets.map(([k, t]) => [`${t.ns}|${k}/${t.name}`, `${t.name} (${k === 'vm' ? 'VM' : 'App'}, ${t.ns})`]) })}${nameField('web01-ssh')}
+    body: h`${field('Ziel', 'to', { options: targets.map(([k, t]) => [`${t.ns}|${k}/${t.name}`, `${t.name} (${k === 'vm' ? 'VM' : 'App'}, ${t.ns})`]), value: app && `${app.ns}|${app.kind}/${app.name}` })}${nameField('web01-ssh', app && (s.services.some(x => x.ns === app.ns && x.name === app.name) ? `${app.name}-web` : app.name))}
       <fieldset><legend>Erreichbarkeit</legend>${picks('type', [['ClusterIP', 'Nur im Cluster', 'Für andere Apps'], ['NodePort', 'Im Netzwerk', 'Port auf jedem Node'], ['LoadBalancer', 'Eigene Adresse', 'Braucht Load Balancer']], 'NodePort')}</fieldset>
-      <div class="grid">${field('Port', 'port', { type: 'number', min: 1, max: 65535, value: 22 })}${field('Port im Ziel', 'targetPort', { type: 'number', min: 1, max: 65535 }, 'Leer: derselbe Port')}${field('Protokoll', 'protocol', { options: [['TCP', 'TCP'], ['UDP', 'UDP']] })}</div>`,
+      <div class="grid">${field('Port', 'port', { type: 'number', min: 1, max: 65535, value: app ? app.ports[0] || 80 : 22 })}${field('Port im Ziel', 'targetPort', { type: 'number', min: 1, max: 65535 }, 'Leer: derselbe Port')}${field('Protokoll', 'protocol', { options: [['TCP', 'TCP'], ['UDP', 'UDP']] })}</div>`,
     onSubmit: b => { if (!b.to) throw new Error('Es gibt noch keine VM oder App als Ziel.'); const [ns, target] = b.to.split('|'); return act('POST', '/services', { ...b, ns, target }, 'Freigabe angelegt'); },
   });
 };

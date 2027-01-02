@@ -125,7 +125,7 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.9.1', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.9.2', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');

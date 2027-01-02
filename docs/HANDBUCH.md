@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.9.1. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.9.2. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -275,6 +275,10 @@ Die App hält höchstens 240 Bilder fest, nur im Browser und nur, solange die Ko
 ![Liste der Apps, eine davon mit Fehler](bilder/apps.png)
 
 Eine App ist ein Container-Programm. Die Spalte **Erreichbar über** zeigt die Adresse. Bei einer Störung steht die Ursache direkt im Status, hier lässt sich ein Image nicht laden. Systemdienste sind ausgeblendet, das Kästchen unter der Liste zeigt sie an.
+
+### Eine App öffnen
+
+**Öffnen** in der Zeile oder in den App-Details startet die Weboberfläche in einem neuen Tab. Gibt es eine Webadresse für die App, führt der Knopf dorthin, sonst zur eigenen Adresse oder zum Port eines Nodes. Ist die App noch nicht im Netzwerk erreichbar, steht dort **Freigeben**. Datenbanken haben keine Weboberfläche und deshalb keinen Knopf.
 
 ### Eine App starten
 

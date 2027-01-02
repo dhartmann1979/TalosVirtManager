@@ -242,3 +242,17 @@ test('Updates: Image zerlegen, neues Image erkennen, Talos nur eine Nebenversion
   const r = ['v1.14.2', 'v1.14.0', 'v1.13.9', 'v1.13.1', 'v1.12.4'];
   assert.equal(v.talosTarget('v1.12.4', r), '1.13.9'); assert.equal(v.talosTarget('v1.14.0', r), '1.14.2'); assert.equal(v.talosTarget('v1.14.2', r), null);
 });
+
+test('Apps öffnen: Ingress vor eigener Adresse vor Node-Port, Datenbanken ohne Link', async () => {
+  const { openUrl, hasWeb } = await import('../web/js/openurl.js');
+  const a = { ns: 'apps', name: 'web', images: [{ image: 'nginx' }], ports: [80] };
+  const svc = (type, port, more = {}) => ({ ns: 'apps', name: 'web', type, targets: ['web'], external: [], ports: [{ port, node: type === 'ClusterIP' ? undefined : 30080, protocol: 'TCP' }], ...more });
+  const S = (services, ingresses = []) => ({ services, ingresses, nodes: [{ ready: true, ip: '192.0.2.10' }] });
+  assert.equal(openUrl(a, S([svc('NodePort', 80)])), 'http://192.0.2.10:30080');
+  assert.equal(openUrl(a, S([svc('LoadBalancer', 8443, { external: ['192.0.2.20'] })])), 'https://192.0.2.20:8443');
+  assert.equal(openUrl({ ...a, images: [{ image: 'lscr.io/linuxserver/code-server' }] }, S([svc('NodePort', 8443)])), 'http://192.0.2.10:30080');
+  assert.equal(openUrl(a, S([svc('ClusterIP', 80)], [{ ns: 'apps', tls: true, address: [], rules: [{ host: 'web.example.com', path: '/', service: 'web' }] }])), 'https://web.example.com/');
+  assert.equal(openUrl(a, S([svc('ClusterIP', 80)])), undefined);
+  assert.equal(openUrl(a, S([svc('NodePort', 5432)])), undefined);
+  assert.equal(hasWeb({ ports: [5432] }), false);
+});

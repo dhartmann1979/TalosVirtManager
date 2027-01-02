@@ -373,3 +373,5 @@ td[data-l=Image]{overflow-wrap:anywhere}
 .picks label[hidden]{display:none}
 
 .summary+.update{margin-top:0}.update .list{width:100%}
+/* Schmale Tabelle: „Öffnen“ und „Freigeben“ nur als Zeichen */
+@media(min-width:641px) and (max-width:860px){td.acts .btn:not(.icon){font-size:0;gap:0;width:36px;padding:0}}
