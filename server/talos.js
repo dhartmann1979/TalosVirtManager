@@ -80,17 +80,21 @@ export const shutdown = ip => run(['shutdown', ...base(ip), '--force', '--wait=f
 
 const VERSION = /^v?(\d+)\.(\d+)\.(\d+)(-[a-z0-9.]+)?$/;
 /** Argumente für ein Upgrade. Vor Talos 1.14 verlangt talosctl ein vollständiges Installer-Image. */
+/** Zielversion prüfen: gleiche Hauptversion und höchstens eine Nebenversion weiter. */
+export function checkStep(current, version) {
+  if (!VERSION.test(version || '')) throw new InputError('Zielversion im Format 1.15.0 angeben.');
+  const [, a, b] = VERSION.exec(version).map(Number), c = VERSION.exec(current || '')?.map(Number);
+  if (!c) throw new InputError('Die aktuelle Talos-Version des Nodes ist unbekannt.');
+  if (a !== c[1] || b > c[2] + 1) throw new InputError(`Talos wird Schritt für Schritt aktualisiert. Von ${current} geht es höchstens auf ${c[1]}.${c[2] + 1}.x.`);
+  if (b < c[2]) throw new InputError('Ein Zurückstufen auf eine ältere Nebenversion ist hier nicht vorgesehen.');
+  return c[2];
+}
 export function upgradeArgs(current, { version, image }) {
   if (image) {
     if (!/^[a-z0-9][\w.\-/:@]+$/i.test(image)) throw new InputError('Installer-Image: gültigen Namen angeben.');
     return ['--image', image];
   }
-  if (!VERSION.test(version || '')) throw new InputError('Zielversion im Format 1.15.0 angeben.');
-  const [, a, b] = VERSION.exec(version).map(Number), c = VERSION.exec(current || '')?.map(Number);
-  if (!c) throw new InputError('Die aktuelle Talos-Version des Nodes ist unbekannt.');
-  if (c[1] === 1 && c[2] < 14) throw new InputError('Dieser Node läuft mit einer Version vor 1.14. Gib deshalb zusätzlich das vollständige Installer-Image an.');
-  if (a !== c[1] || b > c[2] + 1) throw new InputError(`Talos wird Schritt für Schritt aktualisiert. Von ${current} geht es höchstens auf ${c[1]}.${c[2] + 1}.x.`);
-  if (b < c[2]) throw new InputError('Ein Zurückstufen auf eine ältere Nebenversion ist hier nicht vorgesehen.');
+  if (checkStep(current, version) < 14) throw new InputError('Dieser Node läuft mit einer Version vor 1.14. Gib deshalb zusätzlich das vollständige Installer-Image an.');
   return ['--talos-version', version.replace(/^v/, '')];
 }
 export function upgrade(ip, args, log) {

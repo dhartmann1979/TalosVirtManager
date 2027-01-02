@@ -7,7 +7,7 @@ import { qty, build } from '../server/state.js';
 import { redact, parseServices, upgradeArgs } from '../server/talos.js';
 import { evictable } from '../server/jobs.js';
 import * as disks from '../server/disks.js';
-import { missing as needs, schematic } from '../server/prepare.js';
+import { missing as needs, schematic, modules, lacking } from '../server/prepare.js';
 import { parseStream } from '../server/talos.js';
 
 import { strokes, missing, typeText, LAYOUTS } from '../web/js/keys.js';
@@ -255,4 +255,16 @@ test('Apps öffnen: Ingress vor eigener Adresse vor Node-Port, Datenbanken ohne 
   assert.equal(openUrl(a, S([svc('ClusterIP', 80)])), undefined);
   assert.equal(openUrl(a, S([svc('NodePort', 5432)])), undefined);
   assert.equal(hasWeb({ ports: [5432] }), false);
+  // Die Freigabe mit eigener IP geht vor Webadresse und internem Namen.
+  const { shares } = await import('../web/js/openurl.js');
+  const both = [svc('ClusterIP', 80), svc('LoadBalancer', 8080, { name: 'web-web', external: ['192.0.2.30'] })];
+  assert.equal(openUrl(a, S(both, [{ ns: 'apps', tls: true, address: [], rules: [{ host: 'web.example.com', path: '/', service: 'web' }] }])), 'http://192.0.2.30:8080');
+  assert.deepEqual(shares(a, both).map(s => s.name), ['web-web']);
+});
+
+test('Talos-Update: alle Erweiterungen des Nodes müssen für die Zielversion vorhanden sein', () => {
+  const ext = (name, extraInfo) => ({ spec: { metadata: { name, extraInfo } } });
+  const list = [ext('schematic', 'customization:\n  systemExtensions:\n    officialExtensions: [siderolabs/iscsi-tools, siderolabs/nvidia]\n'), ext('nvidia'), ext('iscsi-tools'), ext('modules.dep')];
+  assert.deepEqual(modules(list), ['iscsi-tools', 'nvidia']);
+  assert.deepEqual(lacking(schematic(list, []), [{ name: 'siderolabs/iscsi-tools' }]), ['siderolabs/nvidia']);
 });

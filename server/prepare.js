@@ -45,16 +45,47 @@ function register(host, body) {
     req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung'))); req.on('error', e => reject(new Error(`${host} ist nicht erreichbar: ${e.message}. Der Cluster braucht dafür Internetzugang.`))); req.end(body);
   });
 }
-async function upgradeArgs(n, ext, add) {
-  const v = /^v(\d+\.\d+\.\d+.*)$/.exec(n.talos || '')?.[1]; if (!v) throw conflict('Die Talos-Version des Nodes ist unbekannt.');
-  const minor = Number(v.split('.')[1]), one = async t => (await talos.resources(n.ip, t))[0]?.spec || {};
+/** Installierte Systemerweiterungen, ohne die internen Einträge. */
+export const modules = ext => ext.map(e => e.spec.metadata.name).filter(n => !['schematic', 'modules.dep'].includes(n)).sort();
+/** Welche Erweiterungen aus dem Bauplan gibt es für die Zielversion nicht? */
+export const lacking = (body, offered) => (parse(body).customization?.systemExtensions?.officialExtensions || []).filter(n => !offered.some(o => o.name === n));
+
+// target: Zielversion. Ohne sie bleibt die laufende Version (nur Erweiterungen ergänzen).
+async function upgradeArgs(n, ext, add, target) {
+  const now = /^v(\d+\.\d+\.\d+.*)$/.exec(n.talos || '')?.[1]; if (!now) throw conflict('Die Talos-Version des Nodes ist unbekannt.');
+  const v = target || now, minor = Number(now.split('.')[1]), one = async t => (await talos.resources(n.ip, t))[0]?.spec || {};
   const api = minor >= 14 ? (await one('imagefactoryschematics.runtime.talos.dev').catch(() => ({}))).apiUrl : '';
   let host = 'factory.talos.dev'; try { const u = new URL(api); if (u.protocol === 'https:') host = u.host; } catch { /* Standard */ }
-  const id = await register(host, schematic(ext, add));
+  const body = schematic(ext, add);
+  if (target) {
+    const offered = await fetch(`https://${host}/version/v${v}/extensions/official`, { signal: AbortSignal.timeout(20_000) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (!Array.isArray(offered)) throw conflict(`${host} nennt gerade keine Erweiterungen für ${v}. Es wurde nichts geändert.`);
+    const gone = lacking(body, offered);
+    if (gone.length) throw conflict(`Für ${v} fehlt: ${gone.join(', ')}. Es wurde nichts geändert.`);
+  }
+  const id = await register(host, body);
   if (minor >= 14) return ['--schematic-id', id, '--image-factory-host', host, '--talos-version', v];
   const platform = String((await one('platformmetadata')).platform || 'metal').toLowerCase(), secure = (await one('securitystate')).secureBoot === true;
   if (!/^[a-z0-9-]+$/.test(platform)) throw conflict('Die Plattform des Nodes ist unbekannt.');
   return ['--image', `${host}/${platform}-installer${secure ? '-secureboot' : ''}/${id}:v${v}`];
+}
+
+/** Talos aktualisieren und dabei alle Systemerweiterungen mitnehmen, danach nachsehen, ob sie da sind. */
+export async function talosUpgrade(name, b) {
+  const n = (await state()).nodes.find(x => x.name === name);
+  if (!n) throw Object.assign(new Error('Node nicht gefunden.'), { status: 404 });
+  talos.checkStep(n.talos, b.version);
+  const ext = await talos.resources(n.ip, 'extensions'), before = modules(ext);
+  const args = await upgradeArgs(n, ext, [], b.version.replace(/^v/, ''));
+  const verify = async log => {
+    let now;
+    for (let i = 0; i < 12 && !now; i++) now = await talos.resources(n.ip, 'extensions').then(modules, () => new Promise(done => setTimeout(done, 5000)));
+    if (!now) return log('Die Erweiterungen ließen sich nicht nachprüfen.');
+    const gone = before.filter(x => !now.includes(x));
+    if (gone.length) throw new Error(`Nach dem Update fehlen: ${gone.join(', ')}.`);
+    log(before.length ? `Alle Erweiterungen sind da: ${before.join(', ')}.` : 'Der Node hat keine Erweiterungen.');
+  };
+  return power(name, 'upgrade', { args, verify, drain: b.drain, force: b.force === true, after: forget });
 }
 
 async function wanted() {

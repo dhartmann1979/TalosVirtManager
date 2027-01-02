@@ -1,12 +1,13 @@
 import { api, demo } from './api.js';
 import { osBadge, hasBadge, h, $, put, icon, status, bytes, num, ago, moment, label, toast, confirm, form, showText } from './ui.js';
-import { openUrl, hasWeb } from './openurl.js';
+import { openUrl, hasWeb, shares } from './openurl.js';
 import * as F from './forms.js';
 import * as C from './console.js';
 
 let grid = false; try { grid = localStorage.getItem('tvm-vms') === 'kacheln'; } catch { /* ohne Speicher: Liste */ }
 const order = {}, picked = new Set(); // Sortierung je Seite, ausgewählte VMs
 let U = null, uAt = 0; // Aktualisierung der App
+let loaded = '', waiting = 0, talosNode = ''; // Version dieser Seite; seit wann auf ein Update gewartet wird
 let R = null, rAt = 0; // Stand der Node-Vorbereitung
 let B = null, bAt = 0, bBusy = false; // Backups
 let D = null, dAt = 0, dBusy = false, dKey = ''; // Laufwerke, seltener geladen als der Rest
@@ -180,7 +181,7 @@ const VIEWS = {
       if (!all.length) return empty('Noch keine App', 'Starte einen Container aus einem Image. Speicher und Erreichbarkeit stellst du im selben Schritt ein.', btn('newApp', 'Erste App starten', { cls: 'main' }));
       const by = { Name: a => a.name, Status: a => appStatus(a)[1], Instanzen: a => a.want };
       return list.length ? cells(['Name', 'Status', 'Instanzen', h`<span class="img">Image</span>`, 'Erreichbar über', ''], sorted(list, by).map(a => {
-        const svc = S.services.filter(s => s.ns === a.ns && s.targets.includes(a.name));
+        const svc = shares(a, S.services);
         return h`<tr data-open="${open('app', a)}"><td><div class="nm">${appBadge(a)}<div>${link('app', a)}<br><span class="soft small">${a.ns}</span></div></div></td>${td('Status', status(appStatus(a)))}${td('Instanzen', `${a.ready} / ${a.want}`)}${td('Image', a.images.map(i => i.image.replace(/@sha256.*/, '')).join(', '))}${td('Erreichbar über', svc.length ? svc.flatMap(reach).slice(0, 2).map(x => h`<div>${x}</div>`) : '–')}<td class="acts"><div class="row">${openBtn(a)}${iconBtn('restartApp', open('app', a), `${a.name} neu starten`, 'again')}</div></td></tr>`;
       }), by) : nothing();
     },
@@ -250,7 +251,7 @@ function updatesView() {
   loadVersions();
   const busy = S.jobs.some(j => j.status === 'running'), newer = A?.apps?.filter(a => a.state === 'newer') || [];
   return h`<section class="update"><h2>TalosVirtManager</h2>${updateView()}<p class="soft">Von Hand geht es mit dem Installer. VMs und Apps laufen beim Aktualisieren weiter.</p>${copyCmd(INSTALL)}</section>
-    <section class="update"><h2>Talos auf den Nodes</h2>${!S.setup.talosReady ? h`<p class="note">Dafür braucht die Oberfläche Zugriff auf die Talos-API, siehe „Prüfen“.</p>` : !T ? h`<p class="soft">Versionen werden abgefragt …</p>` : T.failed ? h`<p class="note bad">${T.failed}</p>` : h`<p>Neueste Version: <b>${T.latest || 'unbekannt'}</b>. Aktualisiere einen Node nach dem anderen und je Schritt höchstens eine Nebenversion.</p><ul class="list">${T.nodes.map(n => h`<li><div><b>${n.name}</b><br><span class="soft small">Installiert: ${n.version || 'unbekannt'}</span></div>${n.target ? h`<button class="btn main" data-act="talosUp" data-id="${n.name}/${n.target}" ${busy ? h`disabled` : ''}>Auf ${n.target} aktualisieren</button>` : status(['ok', 'Aktuell'])}</li>`)}</ul>`}<div class="row">${btn('talosCheck', 'Nach Talos-Versionen suchen')}</div></section>
+    <section class="update"><h2>Talos auf den Nodes</h2>${!S.setup.talosReady ? h`<p class="note">Dafür braucht die Oberfläche Zugriff auf die Talos-API, siehe „Prüfen“.</p>` : !T ? h`<p class="soft">Versionen werden abgefragt …</p>` : T.failed ? h`<p class="note bad">${T.failed}</p>` : h`<p>Neueste Version: <b>${T.latest || 'unbekannt'}</b>. Aktualisiere einen Node nach dem anderen und je Schritt höchstens eine Nebenversion.</p><ul class="list">${T.nodes.map(n => h`<li><div><b>${n.name}</b><br><span class="soft small">Installiert: ${n.version || 'unbekannt'}</span>${n.modules && h`<br><span class="soft small">Module: ${n.modules.join(', ') || 'keine'}</span>`}</div>${n.target ? h`<button class="btn main" data-act="talosUp" data-id="${n.name}/${n.target}" ${busy ? h`disabled` : ''}>Auf ${n.target} aktualisieren</button>` : status(['ok', 'Aktuell'])}</li>`)}</ul>`}<div class="row">${btn('talosCheck', 'Nach Talos-Versionen suchen')}</div></section>
     <section class="update"><h2>Apps</h2>${!A ? h`<p class="soft">Apps werden geprüft …</p>` : A.failed ? h`<p class="note bad">${A.failed}</p>` : !A.apps.length ? h`<p class="soft">Noch keine App.</p>` : h`<p>${newer.length ? `${newer.length === 1 ? 'Eine App hat' : `${newer.length} Apps haben`} eine neuere Version. Sichere vorher die Daten, vor allem bei Datenbanken.` : 'Keine neuere Version gefunden.'}</p><ul class="list">${A.apps.map(a => h`<li><div><b>${a.name}</b><br><span class="soft small">${a.containers.map(c => c.image).join(', ')}</span></div>${a.state === 'newer' ? h`<button class="btn main" data-act="appUp" data-id="${a.kind}/${a.ns}/${a.name}">Aktualisieren</button>` : status(a.state === 'current' ? ['ok', 'Aktuell'] : ['off', 'Nicht prüfbar'])}</li>`)}</ul>`}<div class="row">${btn('appCheck', 'Nach App-Updates suchen')}</div></section>`;
 }
 let setupTab = 'pruefen', T = null, A = null, N = null, vBusy = {};
@@ -325,7 +326,7 @@ const DETAIL = {
       <div class="row">${btn('yaml', 'YAML anzeigen')}${btn('delVm', 'VM löschen', { cls: 'bad' })}</div>`];
   },
   app(a) {
-    const svc = S.services.filter(s => s.ns === a.ns && s.targets.includes(a.name));
+    const svc = shares(a, S.services);
     return [appStatus(a), h`<div class="row">${openBtn(a)}${btn('restartApp', 'Neu starten', { ic: 'again' })}${btn('imageApp', 'Version ändern')}${a.kind !== 'daemonset' && btn('scaleApp', 'Skalieren')}</div>
       ${a.problem && h`<p class="note bad">${a.problem.message || a.problem.reason}</p>`}
       ${facts([['Art', kindName[a.kind]], ['Image', a.images.map(i => h`<div>${i.image}</div>`)], ['Instanzen', `${a.ready} von ${a.want} bereit`], ['Erreichbar über', svc.length ? svc.flatMap(reach).map(x => h`<div>${x}</div>`) : 'Nicht freigegeben'], ['Angelegt', ago(a.created)]])}
@@ -412,9 +413,16 @@ function draw() {
 const solo = /^([a-z0-9-]+)\/([a-z0-9.-]+)\/(vnc|console)$/.exec(new URLSearchParams(location.search).get('konsole') || '');
 async function load() {
   try { S = await api('GET', '/state'); offline = false; $('login').hidden = true; $('shell').hidden = Boolean(solo); } catch (e) {
+    if (waiting) return e.status === 401 ? location.reload() : waitUpdate();
     if (e.status === 401) return login();
+    // Startet beim Talos-Update der Node neu, auf dem diese Oberfläche läuft: warten statt Fehler melden.
+    const job = (!e.status || e.status >= 500) && S?.jobs.find(j => j.status === 'running' && ['Talos-Upgrade', 'Erweiterungen einspielen'].includes(j.title));
+    if (job && !solo) return waitUpdate('', job.node);
     offline = e.message; if (solo) { if (S) C.sync(); return; } if (!S) { $('shell').hidden = false; put($('main'), h`<p class="note bad">${e.message}</p>`); return; }
   }
+  if (talosNode || (loaded && S.app && S.app !== loaded)) return location.reload();
+  loaded = S.app || loaded;
+  if (S.updating) waitUpdate(S.updating); else if (waiting) waitUpdate();
   if (solo) { document.title = `${solo[2]} – Konsole`; if (!soloOpen) { soloOpen = true; C.openConsole({ ns: solo[1], name: solo[2] }, solo[3], true); } return C.sync(); }
   // Sobald eine Aktion beginnt oder endet, sofort neu lesen.
   const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); loadBackup(key !== dKey || location.hash === '#backup'); dKey = key; loadPrepare(); loadUpdate(); draw();
@@ -422,6 +430,12 @@ async function load() {
 async function loadUpdate() {
   if (Date.now() - uAt < 3600_000) return;
   uAt = Date.now(); try { U = await api('GET', '/update'); draw(); } catch { /* nächster Versuch folgt */ }
+}
+/** Während eines Updates startet der Server neu: warten statt Fehler melden, danach die Seite neu laden. */
+function waitUpdate(version, node) {
+  const d = $('wait');
+  if (!waiting) { waiting = Date.now(); talosNode = node || ''; put(d, h`<h2>${node ? 'Talos-Update läuft' : 'Update läuft'}</h2><p role="status">${node ? `${node} startet neu. Die Seite lädt von selbst neu, sobald der Server wieder antwortet.` : `Version ${version} wird eingespielt. Die Seite lädt von selbst neu, meist nach etwa einer Minute. VMs und Apps laufen weiter.`}</p>`); d.oncancel = e => e.preventDefault(); d.showModal(); }
+  else if (Date.now() - waiting > (talosNode ? 1200_000 : 300_000) && !d.querySelector('button')) { put(d, h`<h2>Das Update dauert ungewöhnlich lange</h2><p>Lade die Seite neu. Bleibt sie leer, prüfe im Cluster ${talosNode ? `den Node „${talosNode}“` : 'das Deployment „talosvirtmanager“'}.</p><button class="btn main">Neu laden</button>`); d.querySelector('button').onclick = () => location.reload(); }
 }
 const updateView = () => {
   if (!U) return h`<p class="soft">Version wird geprüft …</p>`;
@@ -450,7 +464,7 @@ async function loadDrives(force) {
   draw();
 }
 let timer, soloOpen = false;
-const loop = async () => { clearTimeout(timer); if ((!document.hidden || !$('desk').hidden) && $('login').hidden) await load(); timer = setTimeout(loop, S?.vms.some(v => vmStatus(v)[0] === 'busy') || S?.jobs.some(j => j.status === 'running') ? 2500 : 5000); };
+const loop = async () => { clearTimeout(timer); if ((!document.hidden || !$('desk').hidden) && $('login').hidden) await load(); timer = setTimeout(loop, waiting || S?.vms.some(v => vmStatus(v)[0] === 'busy') || S?.jobs.some(j => j.status === 'running') ? 2500 : 5000); };
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loop(); });
 
 function login() {
@@ -511,7 +525,7 @@ const ACT = {
   delService: s => confirm(`Freigabe ${s.name} löschen?`, 'Die Adresse ist danach nicht mehr erreichbar.', 'Freigabe löschen', () => act('DELETE', `/services/${s.ns}/${s.name}`, null, 'Freigabe gelöscht')),
   delIngress: i => confirm(`Webadresse ${i.rules[0]?.host} löschen?`, 'Die App selbst bleibt erhalten.', 'Webadresse löschen', () => act('DELETE', `/ingresses/${i.ns}/${i.name}`, null, 'Webadresse gelöscht')),
   bkTarget: () => F.backupTarget(B.target), bkPlan: () => F.backupPlan(B), bkSync: () => act('POST', '/backup/sync', {}, 'Ziel wird neu eingelesen'),
-  update: () => confirm(`Auf Version ${U.latest} aktualisieren?`, 'Die Oberfläche ist etwa eine Minute nicht erreichbar. VMs und Apps laufen weiter.', 'Aktualisieren', async () => { await api('POST', '/update', {}); uAt = 0; toast('Aktualisierung gestartet'); await load(); }),
+  update: () => confirm(`Auf Version ${U.latest} aktualisieren?`, 'Die Oberfläche ist etwa eine Minute nicht erreichbar. VMs und Apps laufen weiter.', 'Aktualisieren', async () => { const { version } = await api('POST', '/update', {}); uAt = 0; waitUpdate(version); await load(); }),
   legal: () => F.legal(),
   setupTab: (o, id) => { setupTab = id; draw(); },
   recheck: () => { N = null; draw(); },

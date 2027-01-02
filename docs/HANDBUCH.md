@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.9.2. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.9.4. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -278,7 +278,7 @@ Eine App ist ein Container-Programm. Die Spalte **Erreichbar über** zeigt die A
 
 ### Eine App öffnen
 
-**Öffnen** in der Zeile oder in den App-Details startet die Weboberfläche in einem neuen Tab. Gibt es eine Webadresse für die App, führt der Knopf dorthin, sonst zur eigenen Adresse oder zum Port eines Nodes. Ist die App noch nicht im Netzwerk erreichbar, steht dort **Freigeben**. Datenbanken haben keine Weboberfläche und deshalb keinen Knopf.
+**Öffnen** in der Zeile oder in den App-Details startet die Weboberfläche in einem neuen Tab. Der Knopf nutzt IP und Port der Freigabe: bei **Eigene Adresse** deren IP, bei **Im Netzwerk** den Port an einem Node. Ist die App nur im Cluster freigegeben, führt er zur Webadresse. Die IP steht auch unter **Erreichbar über**. Ist die App noch nicht im Netzwerk erreichbar, steht dort **Freigeben**. Datenbanken haben keine Weboberfläche und deshalb keinen Knopf.
 
 ### Eine App starten
 
@@ -531,13 +531,13 @@ VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
 
 ### Aktualisieren aus der Oberfläche
 
-Unter **Einrichtung**, Reiter **Updates**, steht, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. **Automatisch aktualisieren** ist ab Werk an und lässt sich dort abschalten. Damit bestimmt, wer im GitHub-Repo Veröffentlichungen anlegen darf, welche Version in deinem Cluster läuft. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
+Unter **Einrichtung**, Reiter **Updates**, steht, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. Die Seite zeigt solange **Update läuft** und lädt danach von selbst neu. **Automatisch aktualisieren** ist ab Werk an und lässt sich dort abschalten. Damit bestimmt, wer im GitHub-Repo Veröffentlichungen anlegen darf, welche Version in deinem Cluster läuft. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
 
 ### Talos und Apps aktualisieren
 
 Im selben Reiter **Updates**:
 
-- **Talos auf den Nodes** zeigt je Node die installierte Version und das nächste Ziel, höchstens eine Nebenversion weiter. Der Knopf öffnet das Upgrade mit ausgefüllter Zielversion. Aktualisiere einen Node nach dem anderen.
+- **Talos auf den Nodes** zeigt je Node die installierte Version und das nächste Ziel, höchstens eine Nebenversion weiter. Der Knopf öffnet das Upgrade mit ausgefüllter Zielversion. Aktualisiere einen Node nach dem anderen. Alle **Systemerweiterungen** (Module) des Nodes werden mitgenommen. Gibt es eine davon für die neue Version nicht, startet das Update nicht. Startet dabei der Node neu, auf dem die Oberfläche läuft, wartet die Seite und lädt von selbst neu. Talos wird nie ohne deinen Klick aktualisiert.
 - **Apps** prüft, ob es zum selben Tag ein neueres Image gibt. **Aktualisieren** rollt genau dieses Image aus und schreibt seine Prüfsumme in die App. Ein Wechsel auf eine neue Hauptversion (etwa von `postgres:18` auf `postgres:19`) passiert dabei nicht. Sichere vorher die Daten: Manche Apps bauen sie beim Update um. Images aus Registries in deinem eigenen Netz werden nicht geprüft.
 
 ## 15. Hilfe bei Problemen

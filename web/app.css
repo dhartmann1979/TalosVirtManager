@@ -375,3 +375,4 @@ td[data-l=Image]{overflow-wrap:anywhere}
 .summary+.update{margin-top:0}.update .list{width:100%}
 /* Schmale Tabelle: „Öffnen“ und „Freigeben“ nur als Zeichen */
 @media(min-width:641px) and (max-width:860px){td.acts .btn:not(.icon){font-size:0;gap:0;width:36px;padding:0}}
+#wait{max-width:420px;padding:24px;border-radius:12px;border:1px solid var(--line);background:var(--panel,var(--raise));color:var(--ink)}#wait::backdrop{background:#000a}#wait h2{margin:0 0 8px}#wait .btn{margin-top:12px}

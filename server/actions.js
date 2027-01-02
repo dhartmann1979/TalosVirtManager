@@ -40,12 +40,16 @@ function protect(ns) { if (ns === ownNamespace) throw new InputError('TalosVirtM
 /** Schlüssel: „METHODE Muster“. Platzhalter kommen dekodiert in p an, der Body in b, die Query in q. */
 export const routes = {
   // Verläufe können lang werden, hier reicht die letzte Zeile.
-  'GET /state': async () => ({ ...(await state()), jobs: jobs.jobs.map(({ log, ...j }) => ({ ...j, log: log.trim().split('\n').pop() })), setup: { ...(await state()).setup, talosReady: talos.available() } }),
+  'GET /state': async () => ({ ...(await state()), ...update.running(), jobs: jobs.jobs.map(({ log, ...j }) => ({ ...j, log: log.trim().split('\n').pop() })), setup: { ...(await state()).setup, talosReady: talos.available() } }),
   'GET /jobs/:id': async p => ({ text: jobs.jobs.find(j => j.id === p.id)?.log || '' }),
   'GET /update': (p, b, q) => update.overview(q.get('neu') === '1'),
   'POST /update': () => update.install(),
   'POST /update/auto': (p, b) => update.setAuto(b),
-  'GET /talos/versions': async (p, b, q) => versions.talosOverview((await state()).nodes, q.get('neu') === '1'),
+  'GET /talos/versions': async (p, b, q) => {
+    const { nodes } = await state(), out = await versions.talosOverview(nodes, q.get('neu') === '1');
+    if (talos.available()) await Promise.all(out.nodes.map(async (o, i) => { o.modules = await talos.resources(nodes[i].ip, 'extensions').then(prepare.modules, () => null); }));
+    return out;
+  },
   'GET /apps/updates': async (p, b, q) => ({ apps: await versions.appUpdates((await state()).apps, q.get('neu') === '1') }),
   'GET /internet': () => versions.internet(),
   'GET /prepare': () => prepare.overview(),
@@ -161,7 +165,9 @@ export const routes = {
       case 'cordon': return jobs.cordon(p.name, true);
       case 'uncordon': return jobs.cordon(p.name, false);
       case 'drain': return jobs.startDrain(p.name);
-      case 'reboot': case 'shutdown': case 'upgrade': return jobs.powerFrom(p.name, p.action, b);
+      case 'upgrade': if (!b.image) return prepare.talosUpgrade(p.name, b);
+      // falls through
+      case 'reboot': case 'shutdown': return jobs.powerFrom(p.name, p.action, b);
       case 'patch': return { text: await talos.patch(await nodeIp(p.name), b.patch, b.dryRun !== false) };
     }
     throw new KubeError(404, 'Unbekannte Aktion.');

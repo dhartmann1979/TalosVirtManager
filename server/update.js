@@ -57,6 +57,8 @@ export async function setAuto(b) {
 }
 
 let installing = '';
+/** Für den Zustand: laufende Version und die, die gerade eingespielt wird. */
+export const running = () => ({ app: VERSION, updating: installing });
 export async function overview(force = false) {
   await check(force);
   return { current: VERSION, latest: found?.version || null, installer: found?.installer || false, notes: found?.notes || null, auto: await readAuto(), installing, error: problem };
@@ -68,7 +70,8 @@ async function available(version) {
   const { token } = await (await fetchOk(`https://ghcr.io/token?scope=repository:${repo}:pull`)).json();
   await fetchOk(`https://ghcr.io/v2/${repo}/manifests/${version}`, { method: 'HEAD', headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.oci.image.index.v1+json' } });
 }
-export async function install() {
+// notice: Beim automatischen Update erst ankündigen, damit offene Seiten warten statt einen Fehler zu melden.
+export async function install(notice = 0) {
   await check(true);
   if (problem) throw conflict(problem);
   if (!found) throw conflict('Es gibt keine neuere Version.');
@@ -76,8 +79,11 @@ export async function install() {
   if (jobs.some(j => j.status === 'running')) throw conflict('Warte, bis die laufenden Arbeiten fertig sind.');
   const { version } = found;
   await available(version);
-  await kube('PATCH', url('deployment', ownNamespace, NAME), { spec: { template: { spec: { containers: [{ name: NAME, image: `${IMAGE}:${version}` }] } } } }, { type: 'application/strategic-merge-patch+json' });
   installing = version;
+  try {
+    if (notice) await new Promise(done => setTimeout(done, notice));
+    await kube('PATCH', url('deployment', ownNamespace, NAME), { spec: { template: { spec: { containers: [{ name: NAME, image: `${IMAGE}:${version}` }] } } } }, { type: 'application/strategic-merge-patch+json' });
+  } catch (e) { installing = ''; throw e; }
   return { version };
 }
 
@@ -86,5 +92,5 @@ export async function tick() {
   if (installing || process.env.UPDATE_AUTO === '0' || !(await readAuto())) return;
   await check(false);
   // Nach einem Fehlschlag erst in einer Stunde wieder.
-  if (found && !found.installer && !jobs.some(j => j.status === 'running') && Date.now() - triedAt > HOUR) { triedAt = Date.now(); await install(); }
+  if (found && !found.installer && !jobs.some(j => j.status === 'running') && Date.now() - triedAt > HOUR) { triedAt = Date.now(); await install(8000); }
 }

@@ -90,6 +90,7 @@ export async function power(name, action, opts = {}) {
     if (action === 'shutdown') { await talos.shutdown(n.ip); return log('Herunterfahren ausgelöst.'); }
     if (action === 'upgrade') { log('Upgrade startet.'); await talos.upgrade(n.ip, args, log); }
     await awaitBoot(name, n.boot, log);
+    await opts.verify?.(log);
   }, opts.after, { down: true });
 }
 

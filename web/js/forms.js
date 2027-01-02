@@ -138,16 +138,13 @@ export const newIngress = () => {
   });
 };
 
-export const upgradeNode = (n, target) => {
-  const old = /^v1\.(\d+)/.exec(n.talos || ''), legacy = old && Number(old[1]) < 14;
-  form({
-    title: `Talos auf ${n.name} aktualisieren`, submit: 'Upgrade starten',
-    body: h`<p>Der Node wird geräumt, aktualisiert und neu gestartet. VMs ziehen um, wenn ihr Speicher das erlaubt. Alle anderen werden heruntergefahren.</p>
-      ${field('Zielversion', 'version', { placeholder: '1.15.0', value: target || '', autofocus: true }, `Installiert ist ${n.talos || 'unbekannt'}. Höchstens eine Nebenversion auf einmal.`)}
-      ${legacy ? field('Installer-Image', 'image', { placeholder: 'factory.talos.dev/metal-installer/…:v1.14.9' }, 'Vor Version 1.14 nötig. Es muss deine Systemerweiterungen enthalten.') : h`<p class="soft small">Schematic und Systemerweiterungen des Nodes bleiben erhalten.</p>`}`,
-    onSubmit: b => act('POST', `/nodes/${n.name}/upgrade`, b, 'Upgrade gestartet'),
-  });
-};
+export const upgradeNode = (n, target) => form({
+  title: `Talos auf ${n.name} aktualisieren`, submit: 'Upgrade starten',
+  body: h`<p>Der Node wird geräumt, aktualisiert und neu gestartet. VMs ziehen um, wenn ihr Speicher das erlaubt. Alle anderen werden heruntergefahren.</p>
+    ${field('Zielversion', 'version', { placeholder: '1.15.0', value: target || '', autofocus: true }, `Installiert ist ${n.talos || 'unbekannt'}. Höchstens eine Nebenversion auf einmal.`)}
+    <p class="soft small">Alle Systemerweiterungen des Nodes werden mitgenommen. Fehlt eine für die neue Version, startet das Update nicht.</p>`,
+  onSubmit: b => act('POST', `/nodes/${n.name}/upgrade`, b, 'Upgrade gestartet'),
+});
 export const patchNode = n => form({
   title: `Konfiguration von ${n.name} ändern`, submit: 'Änderung prüfen', wide: true,
   body: h`<p>Gib nur die Felder an, die sich ändern sollen. Zuerst wird geprüft, übernommen wird erst nach deiner Bestätigung.</p>${field('Änderung als YAML', 'patch', { rows: 10, class: 'code', spellcheck: 'false', autofocus: true, placeholder: 'machine:\n  sysctls:\n    vm.nr_hugepages: "1024"' })}<pre class="out" hidden></pre>`,

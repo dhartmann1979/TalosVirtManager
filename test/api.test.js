@@ -181,6 +181,8 @@ test('Volumes', async () => {
 test('Automatisches Update: Schalter speichern, eigenes Image darf getauscht werden', async () => {
   await ok('POST', '/update/auto', { auto: true });
   await ok('POST', '/update/auto', { auto: false });
+  const s = await state();
+  assert.match(s.app, /^\d+\.\d+\.\d+$/); assert.equal(s.updating, '');
   assert.match(kubectl(['-n', 'talos-virt-manager', 'get', 'configmap', 'talosvirtmanager-update', '-o', 'yaml']), /auto: "false"/);
   assert.equal(kubectl(['auth', 'can-i', 'patch', 'deployments/talosvirtmanager', '-n', 'talos-virt-manager', '--as=system:serviceaccount:talos-virt-manager:talosvirtmanager']).trim(), 'yes');
 });

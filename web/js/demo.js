@@ -125,7 +125,7 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.9.2', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.9.4', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');
@@ -133,7 +133,7 @@ export async function handle(method, url, b) {
   if (path === '/update/auto') { UPD.auto = b.auto; return {}; }
   if (path === '/update') return { ...UPD };
   if (path === '/prepare') return { ready: true, nodes: S.nodes.map(n => ({ name: n.name, config: false, restart: false })), rollout: null };
-  if (path.startsWith('/talos/versions')) return { latest: '1.15.0', nodes: S.nodes.map(n => ({ name: n.name, version: n.talos, target: n.talos === 'v1.15.0' ? null : '1.15.0' })) };
+  if (path.startsWith('/talos/versions')) return { latest: '1.15.0', nodes: S.nodes.map(n => ({ name: n.name, version: n.talos, target: n.talos === 'v1.15.0' ? null : '1.15.0', modules: ['iscsi-tools', 'qemu-guest-agent', 'util-linux-tools'] })) };
   if (path.startsWith('/apps/updates')) return { apps: S.apps.filter(a => !a.system).map((a, i) => ({ kind: a.kind, ns: a.ns, name: a.name, state: i === 0 && !a.updated ? 'newer' : 'current', containers: a.images })) };
   if (path === '/internet') return { hosts: [{ host: 'github.com', ok: true }] };
   if (path.startsWith('/images/')) return { url: SYSTEMS[path.slice(8)]?.url || ISOS[path.slice(8)]?.url || 'https://example.com/beispiel-in-der-demo.iso' };
