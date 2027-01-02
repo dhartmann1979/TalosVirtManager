@@ -106,15 +106,25 @@ const jobList = jobs => h`<section><h2>Laufende Arbeiten</h2><ul class="list">${
 const recentJobs = () => S.jobs.filter(j => j.status === 'running' || Date.now() - new Date(j.ended) < 600_000);
 const setupOpen = () => checks().filter(c => !c.ok && c.need).length;
 
-const bulkBar = (n, total) => n > 0 && h`<div class="with"><label for="bulk">Mit Auswahl</label><select id="bulk"><option value="">Aktion wählen</option><option value="start">Starten</option><option value="stop">Herunterfahren</option><option value="restart">Neu starten</option>${B?.target?.ready && h`<option value="backup">Jetzt sichern</option>`}</select><button class="btn main" data-act="bulk" ${n ? '' : h`disabled`}>Ausführen</button><span class="n">${n} von ${total} ausgewählt</span></div>`;
+const bulkBar = (n, total) => n > 0 && h`<div class="with"><label for="bulk">Mit Auswahl</label><select id="bulk"><option value="">Aktion wählen</option><option value="start">Starten</option><option value="stop">Herunterfahren</option><option value="restart">Neu starten</option>${B?.target?.ready && h`<option value="backup">Jetzt sichern</option>`}<option value="delete">Löschen</option></select><button class="btn main" data-act="bulk" ${n ? '' : h`disabled`}>Ausführen</button><span class="n">${n} von ${total} ausgewählt</span></div>`;
 /** Eine Aktion für alle ausgewählten VMs. Was gerade nicht passt, wird übersprungen und genannt. */
 async function runBulk(kind, vms) {
+  if (kind === 'delete') return deleteVms(vms);
   const fit = { start: v => v.status === 'Stopped', stop: v => v.status === 'Running', restart: v => v.status === 'Running', backup: v => B.items.some(i => i.kind === 'vm' && i.ns === v.ns && i.name === v.name && !i.reason && bkStatus(i)[0] !== 'busy') }[kind], go = vms.filter(fit), bad = [];
   if (!go.length) throw new Error('Die Aktion passt zu keiner der ausgewählten VMs.');
   const each = async () => { for (const v of go) { try { if (kind === 'backup') await api('POST', '/backup/run', { type: 'vm', ns: v.ns, name: v.name }); else await api('POST', `/vms/${v.ns}/${v.name}/${kind}`, {}); picked.delete(open('vm', v)); } catch (e) { bad.push(`${v.name}: ${e.message}`); } } await load(); toast(`${go.length - bad.length} von ${vms.length} VMs: ${{ start: 'gestartet', stop: 'fahren herunter', restart: 'starten neu', backup: 'werden gesichert' }[kind]}${bad.length ? `. Nicht geklappt: ${bad.join(' ')}` : ''}`, bad.length > 0); };
   const names = go.map(v => v.name).join(', '), skip = vms.length - go.length, rest = skip ? ` ${skip === 1 ? 'Eine VM wird' : `${skip} VMs werden`} übersprungen, weil die Aktion dort gerade nicht passt.` : '';
   if (kind === 'stop' || kind === 'restart') return confirm(`${go.length === 1 ? 'Eine VM' : `${go.length} VMs`} ${kind === 'stop' ? 'herunterfahren' : 'neu starten'}?`, `${names}.${rest}`, kind === 'stop' ? 'Herunterfahren' : 'Neu starten', each);
   return each();
+}
+/** Mehrere VMs löschen. Die Festplatten lassen sich nur behalten, wenn alle ausgeschaltet sind. */
+function deleteVms(vms) {
+  const off = vms.every(v => v.status === 'Stopped'), one = vms.length === 1;
+  return confirm(one ? `${vms[0].name} löschen?` : `${vms.length} VMs löschen?`, `${vms.map(v => v.name).join(', ')}. ${one ? 'Die VM wird' : 'Die VMs werden'} endgültig gelöscht, samt Festplatten und allen Daten darauf.`, one ? 'VM löschen' : 'VMs löschen', async b => {
+    const bad = [];
+    for (const v of vms) { try { await api('DELETE', `/vms/${v.ns}/${v.name}${b.keep ? '?keepDisks=1' : ''}`); picked.delete(open('vm', v)); } catch (e) { bad.push(`${v.name}: ${e.message}`); } }
+    await load(); toast(`${vms.length - bad.length} von ${vms.length} VMs werden gelöscht${bad.length ? `. Nicht geklappt: ${bad.join(' ')}` : ''}`, bad.length > 0);
+  }, { typed: one ? vms[0].name : 'löschen', extra: off && h`<label class="check"><input type="checkbox" name="keep"><span>Festplatten behalten<small>Nur die VM wird entfernt, die Volumes bleiben unter „Speicher“.</small></span></label>` });
 }
 const VOLS = { Name: v => v.name, Status: v => volStatus(v)[1], Größe: v => v.size, 'Verwendet von': v => v.usedBy.join() };
 const VIEWS = {
@@ -159,7 +169,7 @@ const VIEWS = {
       const n = list.filter(v => picked.has(open('vm', v))).length;
       return h`${bulkBar(n, list.length)}${list.length ? cells([{ th: h`<th class="pick"><input type="checkbox" data-pickall aria-label="Alle auswählen" ${n === list.length ? h`checked` : ''}></th>` }, 'Name', 'Status', 'Ressourcen', 'Auslastung', 'Node', ''], sorted(list, by).map(v => { const id = open('vm', v), on = v.status === 'Running'; return h`<tr data-open="${id}"><td class="pick"><input type="checkbox" data-pick="${id}" aria-label="${v.name} auswählen" ${picked.has(id) ? h`checked` : ''}></td><td><div class="nm">${osBadge(v.os)}<div>${link('vm', v)}<br><span class="soft small">${v.os || 'Unbekanntes System'}</span></div></div></td>${td('Status', status(vmStatus(v)))}
         ${td('Ressourcen', res([['chipset', cores(v)], ['ram', bytes(v.memory)], ['disk', bytes(v.disks.reduce((x, d) => x + d.size, 0))]]))}${td('Auslastung', v.use ? h`<div class="live">${mini('CPU', v.use.cpu / v.cores * 100)}${mini('RAM', v.use.mem / v.memory * 100, 'var(--mint)')}</div>` : h`<span class="soft">${on && !S.setup.metrics ? 'Keine Messwerte' : '–'}</span>`)}${td('Node', v.node ? h`${v.node}<br><span class="soft small">${v.ip || 'noch ohne Adresse'}</span>` : '–')}
-        <td class="acts"><div class="row">${on ? h`${iconBtn('screen', id, `Konsole von ${v.name}`, 'vm')}${iconBtn('restart', id, `${v.name} neu starten`, 'again')}${iconBtn('stop', id, `${v.name} herunterfahren`, 'stop')}` : v.status === 'Stopped' ? iconBtn('start', id, `${v.name} starten`, 'play') : ''}</div></td></tr>`; }), by) : nothing()}`;
+        <td class="acts"><div class="row">${on ? h`${iconBtn('screen', id, `Konsole von ${v.name}`, 'vm')}${iconBtn('restart', id, `${v.name} neu starten`, 'again')}${iconBtn('stop', id, `${v.name} herunterfahren`, 'stop')}` : v.status === 'Stopped' ? iconBtn('start', id, `${v.name} starten`, 'play') : ''}<button class="btn icon bad" data-act="trashVm" data-id="${id}" aria-label="${v.name} löschen" title="${v.name} löschen">${icon('trash')}</button></div></td></tr>`; }), by) : nothing()}`;
     },
   },
   apps: {
@@ -470,6 +480,7 @@ const ACT = {
   resize: F.resizeVm, clipboard: F.clipboardVm, snapshot: F.snapshotVm,
   restore: (v, id) => confirm(`${v.name} zurücksetzen?`, `Die Festplatten werden auf den Stand von „${id}“ gebracht. Alles, was danach geändert wurde, geht verloren.`, 'Zurücksetzen', () => vmAct(v, 'restore', 'VM wird zurückgesetzt', { snapshot: id })),
   delSnap: (v, id) => confirm('Snapshot löschen?', `„${id}“ wird endgültig gelöscht. Die VM bleibt unverändert.`, 'Snapshot löschen', () => act('DELETE', `/snapshots/${v.ns}/${id}`, null, 'Snapshot gelöscht')),
+  trashVm: v => deleteVms([v]),
   delVm: v => confirm(`${v.name} löschen?`, 'Die VM wird endgültig gelöscht, samt ihren Festplatten und allen Daten darauf.', 'VM löschen', b => act('DELETE', `/vms/${v.ns}/${v.name}${b.keep ? '?keepDisks=1' : ''}`, null, `${v.name} wird gelöscht`), { typed: v.name, extra: v.status === 'Stopped' && h`<label class="check"><input type="checkbox" name="keep"><span>Festplatten behalten<small>Sie bleiben unter „Speicher“ erhalten.</small></span></label>` }),
   restartApp: a => confirm(`${a.name} neu starten?`, 'Alle Instanzen werden nacheinander ersetzt.', 'Neu starten', () => act('POST', `${appPath(a)}/restart`, {}, `${a.name} startet neu`)),
   scaleApp: F.scaleApp, imageApp: F.imageApp,

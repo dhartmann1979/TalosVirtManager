@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.9.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.9.1. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -201,6 +201,10 @@ Unter **Weitere Einstellungen**:
 6. **VM löschen.** Löscht auch die Festplatten. Ist die VM ausgeschaltet, kannst du sie mit **Festplatten behalten** retten. Zur Sicherheit tippst du den Namen ein.
 
 > Ein Snapshot ersetzt keine Sicherung: Er liegt auf demselben Speicher wie die VM. Dafür ist das [Backup](#11-backup-und-wiederherstellung) da.
+
+### VMs löschen
+
+Der **Papierkorb** am Ende einer Zeile löscht eine VM. Für mehrere kreuzt du sie an und wählst **Mit Auswahl → Löschen**. Vor dem Löschen tippst du den Namen ein, bei mehreren das Wort `löschen`. **Gelöscht ist endgültig, samt Festplatten.** Sind alle betroffenen VMs ausgeschaltet, kannst du die Festplatten behalten. Vorhandene Backups bleiben am Backup-Ziel.
 
 ### Katalog für Systeme und ISOs
 
