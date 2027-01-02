@@ -214,6 +214,33 @@ export const routes = {
     else if (APP.includes(type)) sel = (await get(url(type, m.name(b.ns, 'Bereich'), target))).spec.selector.matchLabels;
     return post(url('service', b.ns), m.service({ ...b, dhcp: s.setup.dhcp }, sel));
   },
+  // Ändern statt löschen und neu anlegen: Adresse und Node-Port bleiben, soweit die Art es erlaubt.
+  'POST /services/:ns/:name': async (p, b) => {
+    protect(p.ns);
+    const path = url('service', p.ns, p.name), cur = await get(path), dhcp = (await state()).setup.dhcp, [old, ...rest] = cur.spec.ports;
+    const want = m.service({ ...b, name: p.name, ns: p.ns, dhcp }, cur.spec.selector), port = want.spec.ports[0];
+    const inside = want.spec.type === 'ClusterIP', wasLb = cur.spec.type === 'LoadBalancer', isLb = want.spec.type === 'LoadBalancer';
+    if (!b.targetPort && typeof old.targetPort === 'string') port.targetPort = old.targetPort;
+    if (!inside && old.nodePort) port.nodePort = old.nodePort;
+    const ports = [port, ...rest.map(({ nodePort, ...x }) => (inside || !nodePort ? x : { ...x, nodePort }))];
+    // Die Klasse eines bestehenden Load Balancers lässt Kubernetes nicht ändern: für DHCP neu anlegen.
+    if (wasLb && isLb && dhcp && !cur.spec.loadBalancerClass) {
+      const { resourceVersion, uid, creationTimestamp, managedFields, ...metadata } = cur.metadata;
+      await del(path);
+      return post(url('service', p.ns), { ...want, metadata: { ...metadata, annotations: { ...metadata.annotations, ...want.metadata.annotations } }, spec: { ...want.spec, ports } }).catch(async e => {
+        await post(url('service', p.ns), { apiVersion: 'v1', kind: 'Service', metadata, spec: cur.spec });
+        throw e;
+      });
+    }
+    const spec = { type: want.spec.type, ports };
+    const change = { spec };
+    if (isLb && !wasLb && dhcp) { spec.loadBalancerClass = want.spec.loadBalancerClass; change.metadata = { annotations: want.metadata.annotations }; }
+    if (wasLb && !isLb) {
+      Object.assign(spec, { loadBalancerClass: null, allocateLoadBalancerNodePorts: null }, inside && { externalTrafficPolicy: null });
+      change.metadata = { annotations: { 'kube-vip.io/loadbalancerIPs': null, 'kube-vip.io/hwaddr': null, 'kube-vip.io/requestedIP': null } };
+    }
+    return merge(path, change);
+  },
   'DELETE /services/:ns/:name': p => { protect(p.ns); return del(url('service', p.ns, p.name)); },
   'POST /ingresses': (p, b) => { const o = m.ingress(b); return post(url('ingress', b.ns), o); },
   'DELETE /ingresses/:ns/:name': p => del(url('ingress', p.ns, p.name)),

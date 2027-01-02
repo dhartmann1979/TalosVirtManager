@@ -173,6 +173,19 @@ test('App mit Volume, Dienst und Ingress', async () => {
   await ok('POST', '/apps', { name: 'heim', ns: 'apps', image: 'nginx:1.29', replicas: 1, port: 80, expose: 'LoadBalancer' });
   const svc = kubectl(['-n', 'apps', 'get', 'service', 'heim', '-o', 'yaml']);
   assert.match(svc, /loadBalancerClass: kube-vip.io\/kube-vip-class/); assert.match(svc, /kube-vip.io\/loadbalancerIPs: 0.0.0.0/);
+  // Freigabe ändern: Art und Port wechseln, ohne sie neu anzulegen.
+  const share = () => kubectl(['-n', 'apps', 'get', 'service', 'heim', '-o', 'yaml']);
+  await ok('POST', '/services/apps/heim', { type: 'NodePort', port: 8080, targetPort: 80, protocol: 'TCP' });
+  assert.match(share(), /type: NodePort/); assert.doesNotMatch(share(), /loadBalancerClass|kube-vip/);
+  const node = /nodePort: (\d+)/.exec(share())[1];
+  await ok('POST', '/services/apps/heim', { type: 'LoadBalancer', port: 8081, targetPort: 80, protocol: 'TCP' });
+  assert.match(share(), /loadBalancerClass: kube-vip/); assert.match(share(), new RegExp(`nodePort: ${node}`)); assert.match(share(), /port: 8081/);
+  await ok('POST', '/services/apps/heim', { type: 'ClusterIP', port: 80, protocol: 'TCP' });
+  assert.match(share(), /type: ClusterIP/); assert.doesNotMatch(share(), /nodePort|kube-vip/);
+  const ing = fs.readFileSync(new URL('../install.sh', import.meta.url), 'utf8').split("ingress_manifest() {\n  cat <<'Y'\n")[1].split('\nY\n')[0];
+  apply(parseAllDocuments(ing).map(d => d.toJS()));
+  await sleep(1600); assert.ok((await state()).ingressClasses.includes('traefik'));
+  kubectl(['delete', 'ingressclass', 'traefik']); kubectl(['-n', 'traefik', 'delete', 'daemonset', 'traefik']);
   await ok('DELETE', '/services/apps/heim'); await ok('DELETE', '/apps/deployment/apps/heim');
   kubectl(['-n', 'kube-system', 'delete', 'daemonset', 'kube-vip-dhcp']);
 });

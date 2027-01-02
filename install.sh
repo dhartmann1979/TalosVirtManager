@@ -9,6 +9,7 @@ GH="https://github.com" RAW="https://raw.githubusercontent.com" SELF="dhartmann1
 NS=talos-virt-manager
 YES=0 KUBEVIRT=1 STORAGE=1 METRICS=1 TALOS=1 RESTART=ask UNINSTALL=0 CHECK=0
 DHCP=0
+INGRESS=0
 
 # Geprüfte Versionen. Jede Datei wird vor dem Anwenden mit ihrer Prüfsumme verglichen.
 KV="$GH/kubevirt/kubevirt/releases/download/v1.10.0"
@@ -27,6 +28,7 @@ Optionen:
   --no-kubevirt     KubeVirt und CDI nicht installieren
   --no-storage      Longhorn und Snapshots nicht installieren
   --no-metrics      Messwerte (metrics-server) nicht installieren
+  --ingress         Webadressen für Apps einrichten (Traefik auf Port 80 und 443 jedes Nodes)
   --dhcp            Apps mit „Eigene Adresse“ bekommen ihre IP per DHCP vom Router (kube-vip)
   --no-talos-api    Talos-API nicht freischalten (keine Node- und Laufwerksverwaltung)
   --uninstall       TalosVirtManager entfernen. VMs, Apps, KubeVirt, CDI und Longhorn bleiben.
@@ -51,6 +53,67 @@ fetch() {
 # Serverseitig: Die Definitionen von KubeVirt sind für das gewöhnliche „apply“ zu groß.
 apply() { kubectl apply --server-side --force-conflicts -f "$TMP/$1"; }
 has() { kubectl get "$@" >/dev/null 2>&1; }
+# Traefik nur mit der Ingress-Funktion, ohne Root. Port 80 und 443 liegen auf jedem Node, ein Load Balancer ist nicht nötig.
+ingress_manifest() {
+  cat <<'Y'
+apiVersion: v1
+kind: Namespace
+metadata: { name: traefik, labels: { pod-security.kubernetes.io/enforce: privileged } }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: traefik, namespace: traefik }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: { name: traefik }
+rules:
+  - { apiGroups: [""], resources: [services, secrets, nodes], verbs: [get, list, watch] }
+  - { apiGroups: [discovery.k8s.io], resources: [endpointslices], verbs: [list, watch] }
+  - { apiGroups: [networking.k8s.io], resources: [ingresses, ingressclasses], verbs: [get, list, watch] }
+  - { apiGroups: [networking.k8s.io], resources: [ingresses/status], verbs: [update] }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: { name: traefik }
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: traefik }
+subjects: [{ kind: ServiceAccount, name: traefik, namespace: traefik }]
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata: { name: traefik, annotations: { ingressclass.kubernetes.io/is-default-class: "true" } }
+spec: { controller: traefik.io/ingress-controller }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata: { name: traefik, namespace: traefik }
+spec:
+  selector: { matchLabels: { app: traefik } }
+  updateStrategy: { type: RollingUpdate }
+  template:
+    metadata: { labels: { app: traefik } }
+    spec:
+      serviceAccountName: traefik
+      tolerations: [{ key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule }]
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: traefik
+          image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
+          args:
+            - --providers.kubernetesingress=true
+            - --entrypoints.web.address=:8000
+            - --entrypoints.websecure.address=:8443
+            - --entrypoints.websecure.http.tls=true
+            - --ping=true
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+          ports:
+            - { name: web, containerPort: 8000, hostPort: 80 }
+            - { name: websecure, containerPort: 8443, hostPort: 443 }
+          readinessProbe: { httpGet: { path: /ping, port: 8080 } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+Y
+}
 # Nur Dienste mit dieser Klasse: Ein vorhandener Load Balancer (etwa MetalLB) bleibt unberührt.
 dhcp_manifest() {
   cat <<'Y'
@@ -109,6 +172,7 @@ main() {
       --yes|-y) YES=1 ;;
       --restart-nodes) RESTART=1 ;;
       --dhcp) DHCP=1 ;;
+      --ingress) INGRESS=1 ;;
       --no-kubevirt) KUBEVIRT=0 ;;
       --no-storage) STORAGE=0 ;;
       --no-metrics) METRICS=0 ;;
@@ -143,7 +207,15 @@ main() {
   has apiservice v1beta1.metrics.k8s.io && has_metrics=1
   local has_dhcp=0 DO_DHCP=0
   has -n kube-system daemonset kube-vip-dhcp && has_dhcp=1
+  local has_ingress=0 DO_INGRESS=0
+  [ -n "$(kubectl get ingressclass -o name 2>/dev/null)" ] && has_ingress=1
+  # Was freiwillig ist, fragt der Installer ab, statt dass man sich Zusätze merken muss.
+  if [ "$CHECK$YES" = 00 ]; then
+    if [ "$has_ingress$INGRESS" = 00 ] && confirm "Apps unter Namen statt IP und Port erreichbar machen (Ingress mit Traefik)?"; then INGRESS=1; fi
+    if [ "$has_dhcp$DHCP" = 00 ] && confirm "Sollen Apps mit „Eigene Adresse“ ihre IP per DHCP vom Router holen (kube-vip)?"; then DHCP=1; fi
+  fi
   if [ "$DHCP" = 1 ] && [ "$has_dhcp" = 0 ]; then DO_DHCP=1; fi
+  if [ "$INGRESS" = 1 ] && [ "$has_ingress" = 0 ]; then DO_INGRESS=1; fi
 
   # Bestehendes KubeVirt: fehlt die Funktion für die Zwischenablage?
   GATES="" KVCR="" ADD_GATE=0
@@ -179,6 +251,7 @@ main() {
     state "$has_storage" "Speicherklasse"
     state "$has_snap" "Snapshots"
     state "$has_metrics" "Messwerte (metrics-server)"
+    state "$has_ingress" "Webadressen (Ingress, freiwillig, --ingress)"
     state "$has_dhcp" "Eigene IP per DHCP (freiwillig, --dhcp)"
     state "$TALOS_OK" "Talos-API${TALOS_SKIP:+: $TALOS_SKIP}"
     note ""
@@ -196,6 +269,7 @@ main() {
   elif [ "$DO_STORAGE" = 1 ]; then note "Longhorn 1.13.1 als Speicher für VMs und Apps, dazu Snapshots"
   elif [ "$STORAGE" = 1 ]; then note "Speicher wird übersprungen: Longhorn braucht Zugriff auf die Talos-API"; fi
   [ "$DO_METRICS" = 0 ] || note "metrics-server 0.9.2 mit geprüften Zertifikaten für die Auslastung der Nodes"
+  [ "$DO_INGRESS" = 0 ] || note "Traefik 3.8.3 für Webadressen, auf Port 80 und 443 jedes Nodes"
   [ "$DO_DHCP" = 0 ] || note "kube-vip 1.3.3: Dienste mit „Eigene Adresse“ holen ihre IP per DHCP (läuft im Netzwerk der Nodes)"
   if [ -n "$CPS" ]; then note "Talos-API für diesen Namespace freischalten (Rolle os:admin) auf: $(echo "$CPS" | tr '\n' ' ')"; fi
   if [ -n "$TALOS_SKIP" ]; then note "Talos-API wird übersprungen: $TALOS_SKIP"; fi
@@ -315,6 +389,12 @@ Y
   say "TalosVirtManager"
   apply app.yaml
 
+  if [ "$DO_INGRESS" = 1 ]; then
+    say "Webadressen (Traefik)"
+    ingress_manifest > "$TMP/ingress.yaml"
+    apply ingress.yaml
+    kubectl -n traefik rollout status daemonset/traefik --timeout=300s
+  fi
   if [ "$DO_DHCP" = 1 ]; then
     say "Eigene IP per DHCP"
     dhcp_manifest > "$TMP/dhcp.yaml"

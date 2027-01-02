@@ -126,6 +126,32 @@ export const newService = app => {
     onSubmit: b => { if (!b.to) throw new Error('Es gibt noch keine VM oder App als Ziel.'); const [ns, target] = b.to.split('|'); return act('POST', '/services', { ...b, ns, target }, 'Freigabe angelegt'); },
   });
 };
+export const editService = s => {
+  const p = s.ports[0];
+  form({
+    title: `Freigabe ${s.name} ändern`, submit: 'Speichern',
+    body: h`<fieldset><legend>Erreichbarkeit</legend>${picks('type', [['ClusterIP', 'Nur im Cluster', 'Für andere Apps'], ['NodePort', 'Im Netzwerk', 'Port auf jedem Node'], ['LoadBalancer', 'Eigene Adresse', S().setup.dhcp ? 'IP vom Router (DHCP)' : 'Braucht Load Balancer']], s.type)}</fieldset>
+      <div class="grid">${field('Port', 'port', { type: 'number', min: 1, max: 65535, value: p.port })}${field('Port im Ziel', 'targetPort', { type: 'number', min: 1, max: 65535, value: Number.isInteger(p.target) ? p.target : '' })}${field('Protokoll', 'protocol', { options: [['TCP', 'TCP'], ['UDP', 'UDP']], value: p.protocol })}</div>`,
+    onSubmit: b => act('POST', `/services/${s.ns}/${s.name}`, b, 'Freigabe geändert'),
+  });
+};
+/** Webadresse für eine App: Der Name genügt, eine fehlende Freigabe wird mit angelegt. */
+export const addAddress = a => {
+  const s = S(), own = s.services.find(x => x.ns === a.ns && x.targets.includes(a.name)), ip = s.nodes.find(n => n.ready)?.ip;
+  form({
+    title: `Webadresse für ${a.name}`, submit: 'Anlegen',
+    body: h`${field('Adresse', 'host', { placeholder: `${a.name}.example.com`, autofocus: true, autocomplete: 'off' }, `Trage den Namen im Router oder DNS mit der Adresse eines Nodes ein${ip ? `, zum Beispiel ${ip}` : ''}.`)}
+      ${!own && field('Port der App', 'port', { type: 'number', min: 1, max: 65535, value: a.ports[0] || 80 })}`,
+    async onSubmit(b) {
+      let service = own?.name, port = own?.ports[0].port;
+      if (!own) {
+        service = s.services.some(x => x.ns === a.ns && x.name === a.name) ? `${a.name}-web` : a.name; port = b.port;
+        await act('POST', '/services', { name: service, ns: a.ns, type: 'ClusterIP', port, target: `${a.kind}/${a.name}` });
+      }
+      return act('POST', '/ingresses', { ns: a.ns, host: b.host, service, port, name: b.host.replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) }, 'Webadresse angelegt');
+    },
+  });
+};
 export const newIngress = () => {
   const s = S(), svc = s.services.filter(x => !x.system);
   form({

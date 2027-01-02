@@ -295,7 +295,7 @@ function checks() {
     { group: 'Speicher und Backup', title: 'Backup-Ziel', ok: Boolean(B?.target?.url && B.target.ready), good: 'Backups sind möglich.', text: B?.target?.url ? `Das Ziel ist nicht erreichbar. ${B.target.error || ''}` : 'Noch kein Ziel eingerichtet. Ohne Backup sind Daten bei einem Ausfall weg.', html: h`<a class="btn" href="#backup">Zu den Backups</a>` },
     { group: 'Netzwerk', title: 'Internetzugang', ok: Boolean(N?.hosts) && !down.length, busy: !N, need: Boolean(down.length), good: 'Alle Quellen für Downloads und Updates sind erreichbar.', text: !N ? 'Wird geprüft …' : N.failed ? N.failed : `Nicht erreichbar: ${down.join(', ')}. Prüfe DNS, Firewall und Proxy.` },
     { group: 'Netzwerk', title: 'Eigene IP per DHCP', ok: Boolean(s.dhcp), good: 'Apps mit „Eigene Adresse“ bekommen ihre IP vom Router.', text: 'Ohne diesen Zusatz braucht „Eigene Adresse“ einen eigenen Load Balancer. Dieser Befehl richtet die Vergabe per DHCP ein:', cmd: `${INSTALL} -s -- --dhcp` },
-    { group: 'Netzwerk', title: 'Webadressen (Ingress)', ok: S.ingressClasses.length > 0, good: `Vorhanden: ${S.ingressClasses.join(', ')}.`, text: 'Ohne Ingress-Controller sind Apps nur über Port oder eigene Adresse erreichbar, nicht unter einem Namen. Den Controller richtest du selbst ein.' },
+    { group: 'Netzwerk', title: 'Webadressen (Ingress)', ok: S.ingressClasses.length > 0, good: `Vorhanden: ${S.ingressClasses.join(', ')}.`, text: 'Ohne Ingress-Controller sind Apps nur über Port oder eigene Adresse erreichbar, nicht unter einem Namen. Dieser Befehl richtet Traefik ein:', cmd: `${INSTALL} -s -- --ingress` },
   ];
 }
 function prepText() {
@@ -319,6 +319,17 @@ function openBtn(a) {
   return hasWeb(a) && h`<button class="btn" data-act="shareApp" data-id="${open('app', a)}" title="Noch nicht im Netzwerk erreichbar">${icon('net')}Freigeben</button>`;
 }
 
+const shareKind = { ClusterIP: 'Nur im Cluster', NodePort: 'Im Netzwerk', LoadBalancer: 'Eigene Adresse' };
+const smallBtn = (act, id, label, cls = '') => h`<button class="btn ${cls}" data-act="${act}" data-id="${id}">${label}</button>`;
+/** Freigaben und Webadressen einer App, direkt in ihren Details. */
+function sharesSection(a) {
+  const own = S.services.filter(s => s.ns === a.ns && s.targets.includes(a.name)), names = own.map(s => s.name);
+  const web = S.ingresses.filter(i => i.ns === a.ns && i.rules.some(r => names.includes(r.service)));
+  return h`<section><h2>Freigaben</h2>${own.length ? h`<ul class="list">${own.map(s => h`<li><div><b>${s.name}</b> <span class="soft small">${shareKind[s.type] || s.type}</span>${reach(s).map(x => h`<br><span class="small">${x}</span>`)}</div><div class="row">${smallBtn('shareEdit', s.name, 'Bearbeiten')}${smallBtn('shareDel', s.name, 'Löschen', 'bad')}</div></li>`)}</ul>` : h`<p class="soft">Nicht freigegeben.</p>`}<div class="row" style="margin-top:12px">${btn('shareApp', 'Neue Freigabe', { ic: 'plus' })}</div></section>
+    <section><h2>Webadressen</h2>${web.length ? h`<ul class="list">${web.map(i => h`<li><div>${i.rules.map(r => h`<a href="${i.tls ? 'https' : 'http'}://${r.host}${r.path}" target="_blank" rel="noopener">${r.host}</a>`)}</div><div class="row">${smallBtn('addressDel', i.name, 'Löschen', 'bad')}</div></li>`)}</ul>` : h`<p class="soft">Keine Webadresse.</p>`}
+    ${S.ingressClasses.length ? h`<div class="row" style="margin-top:12px">${btn('addressAdd', 'Webadresse hinzufügen', { ic: 'plus' })}</div>` : h`<p class="note">Für Namen statt IP und Port fehlt ein Ingress-Controller. Dieser Befehl richtet ihn auf deinem Rechner ein:</p>${copyCmd(`${INSTALL} -s -- --ingress`)}`}</section>`;
+}
+
 // Detailbereich
 const facts = rows => h`<dl class="facts">${rows.filter(r => r && r[1] !== undefined && r[1] !== '').map(([k, v]) => h`<dt>${k}</dt><dd>${v}</dd>`)}</dl>`;
 const lookup = { vm: 'vms', app: 'apps', node: 'nodes', volume: 'volumes', service: 'services', ingress: 'ingresses' };
@@ -340,7 +351,8 @@ const DETAIL = {
     const svc = shares(a, S.services);
     return [appStatus(a), h`<div class="row">${openBtn(a)}${btn('restartApp', 'Neu starten', { ic: 'again' })}${btn('imageApp', 'Version ändern')}${a.kind !== 'daemonset' && btn('scaleApp', 'Skalieren')}</div>
       ${a.problem && h`<p class="note bad">${a.problem.message || a.problem.reason}</p>`}
-      ${facts([['Art', kindName[a.kind]], ['Image', a.images.map(i => h`<div>${i.image}</div>`)], ['Instanzen', `${a.ready} von ${a.want} bereit`], ['Erreichbar über', svc.length ? svc.flatMap(reach).map(x => h`<div>${x}</div>`) : 'Nicht freigegeben'], ['Angelegt', ago(a.created)]])}
+      ${facts([['Art', kindName[a.kind]], ['Image', a.images.map(i => h`<div>${i.image}</div>`)], ['Instanzen', `${a.ready} von ${a.want} bereit`], ['Angelegt', ago(a.created)]])}
+      ${sharesSection(a)}
       <section><h2>Instanzen</h2>${a.pods.length ? h`<ul class="list">${a.pods.map(p => h`<li><div><b>${p.name}</b><br><span class="soft small">${p.node || 'Noch kein Node'}, ${p.ready ? 'bereit' : p.phase === 'Terminating' ? 'wird beendet' : 'nicht bereit'}${p.restarts ? `, ${p.restarts} Neustarts` : ''}</span></div><button class="btn" data-act="logs" data-id="${p.name}">Protokoll</button></li>`)}</ul>` : h`<p class="soft">Keine laufende Instanz.</p>`}</section>
       ${a.env.length > 0 && h`<section><h2>Umgebungsvariablen</h2>${facts(a.env.map(e => [e.name, /pass|secret|token|key/i.test(e.name) ? '••••••' : e.value || '(leer)']))}</section>`}
       <div class="row">${btn('yaml', 'YAML anzeigen')}${btn('delApp', 'App löschen', { cls: 'bad' })}</div>`];
@@ -361,7 +373,7 @@ const DETAIL = {
       ${facts([['Art', i.kind === 'vm' ? 'VM mit allen Festplatten und Einstellungen' : 'Volume'], ['Größe', bytes(i.size)], ['Automatisch', i.exists && !i.reason ? i.planned ? planText(B.plan) : 'Nein' : undefined]])}
       <section><h2>Stände</h2>${i.sets.length ? h`<ul class="list">${i.sets.map(s => h`<li><div><b>${moment(s.at)}</b><br>${s.state === 'done' ? h`<span class="soft small">${s.by === 'auto' ? 'Automatisch' : 'Von Hand'}${s.foreign ? ', aus einem anderen Cluster' : ''}, ${bytes(s.size)}</span>` : status(s.state === 'running' ? ['busy', `Wird übertragen, ${s.progress} %`] : s.state === 'deleting' ? ['busy', 'Wird gelöscht'] : ['bad', s.state === 'partial' ? 'Unvollständig' : 'Fehlgeschlagen'])}${s.error && h`<br><span class="small">${s.error}</span>`}</div>${s.state === 'done' && h`<button class="btn" data-act="bkRestore" data-id="${s.id}" ${!t.ready ? h`disabled` : ''}>Wiederherstellen</button>`}${['done', 'bad', 'partial'].includes(s.state) && h`<button class="btn icon bad" data-act="bkDelete" data-id="${s.id}" aria-label="Backup vom ${moment(s.at)} löschen" ${!t.ready ? h`disabled` : ''}>${icon('x')}</button>`}</li>`)}</ul>` : h`<p class="soft">Noch kein Backup.</p>`}</section>`];
   },
-  service: s => [null, h`${facts([['Führt zu', s.targets.join(', ') || 'Keinem bekannten Ziel'], ['Adresse', reach(s).map(x => h`<div>${x}</div>`)], ['Im Cluster', s.ip], ['Ports', s.ports.map(p => h`<div>${p.port} zu ${p.target}, ${p.protocol}</div>`)], ['Angelegt', ago(s.created)]])}<div class="row">${btn('yaml', 'YAML anzeigen')}${btn('delService', 'Freigabe löschen', { cls: 'bad', off: s.system })}</div>`],
+  service: s => [null, h`${facts([['Führt zu', s.targets.join(', ') || 'Keinem bekannten Ziel'], ['Adresse', reach(s).map(x => h`<div>${x}</div>`)], ['Im Cluster', s.ip], ['Ports', s.ports.map(p => h`<div>${p.port} zu ${p.target}, ${p.protocol}</div>`)], ['Angelegt', ago(s.created)]])}<div class="row">${btn('yaml', 'YAML anzeigen')}${btn('editService', 'Bearbeiten')}${btn('delService', 'Freigabe löschen', { cls: 'bad', off: s.system })}</div>`],
 };
 const VIEWS_ICON = { vm: 'vm', app: 'app', node: 'node', volume: 'disk', service: 'net', backup: 'safe' };
 function drawPanel() {
@@ -503,6 +515,11 @@ const ACT = {
   bulk: () => { const kind = $('bulk').value; if (!kind) throw new Error('Wähle zuerst eine Aktion.'); return runBulk(kind, S.vms.filter(v => picked.has(open('vm', v)))); },
   tiles: () => layout(true), rows: () => layout(false), show: (v, id) => openPanel(id),
   shareApp: a => F.newService(a),
+  addressAdd: a => F.addAddress(a),
+  editService: s => F.editService(s),
+  shareEdit: (a, name) => F.editService(S.services.find(s => s.ns === a.ns && s.name === name)),
+  shareDel: (a, name) => confirm(`Freigabe ${name} löschen?`, 'Die Adresse ist danach nicht mehr erreichbar.', 'Freigabe löschen', () => act('DELETE', `/services/${a.ns}/${name}`, null, 'Freigabe gelöscht')),
+  addressDel: (a, name) => confirm('Webadresse löschen?', 'Unter diesem Namen ist die App danach nicht mehr erreichbar.', 'Löschen', () => act('DELETE', `/ingresses/${a.ns}/${name}`, null, 'Webadresse gelöscht')),
   newVm: F.newVm, newApp: F.newApp, newVolume: F.newVolume, newService: F.newService, newIngress: F.newIngress, password: F.changePassword,
   logout: async () => { await api('POST', '/logout', {}); login(); },
   job: (_, id) => showText('Verlauf', async () => (await api('GET', `/jobs/${id}`)).text),

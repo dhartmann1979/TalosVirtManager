@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.9.6. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.9.7. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -289,6 +289,20 @@ curl -fsSL https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main
 ```
 
 Er richtet **kube-vip** ein. Danach fragt jede Freigabe mit **Eigene Adresse** beim Router eine IP an. Sie erscheint unter **Erreichbar über**, und **Öffnen** nutzt sie. Jede Freigabe zeigt sich im Router als eigenes Gerät. Freigaben, die schon vorher angelegt waren, löschst du und legst sie neu an. In virtuellen Netzen muss der Switch mehrere MAC-Adressen je Anschluss erlauben.
+
+### Freigaben ändern
+
+Ein Klick auf die App zeigt ihre **Freigaben** und **Webadressen**. **Bearbeiten** ändert Art, Port und Protokoll, **Löschen** entfernt den Zugang. **Webadresse hinzufügen** braucht nur den Namen, die nötige Freigabe entsteht mit. Den Namen trägst du im Router oder DNS mit der Adresse eines Nodes ein.
+
+### Webadressen einrichten
+
+Apps unter einem Namen statt IP und Port brauchen einmal einen Ingress-Controller. Der Installer fragt danach, oder du gibst `--ingress` mit:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main/install.sh | bash -s -- --ingress
+```
+
+Er richtet **Traefik** auf Port 80 und 443 jedes Nodes ein. HTTPS nutzt dabei ein selbst erstelltes Zertifikat, vor dem der Browser warnt. Gibt es schon einen Ingress-Controller, bleibt er unverändert.
 
 ### Eine App öffnen
 

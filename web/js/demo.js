@@ -125,7 +125,7 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.9.6', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.9.7', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');
@@ -211,6 +211,11 @@ export async function handle(method, url, b) {
   if (method === 'DELETE') { S[store] = S[store].filter(x => !(x.ns === p[1] && x.name === p[2])); return {}; }
   if (p[0] === 'volumes' && p[3] === 'expand') { const v = S.volumes.find(x => x.ns === p[1] && x.name === p[2]); if (b.size * G <= v.size) fail('Volumes lassen sich nur vergrößern.'); v.size = b.size * G; return {}; }
   if (p[0] === 'volumes') { fresh(S.volumes, b); ns(b.ns); S.volumes.push({ ...vol(b.name, b.ns, +b.size, [], b.storageClass || 'longhorn', b.shared), created: new Date().toISOString() }); }
+  if (p[0] === 'services' && p.length === 3 && method === 'POST') {
+    const x = need(S.services.find(s => s.ns === p[1] && s.name === p[2]), 'Freigabe');
+    x.external = b.type === 'LoadBalancer' ? x.external.length ? x.external : ['192.168.10.54'] : [];
+    x.type = b.type; x.ports = [{ port: +b.port, target: +(b.targetPort || b.port), node: b.type === 'ClusterIP' ? undefined : x.ports[0].node || 30777, protocol: b.protocol }]; return {};
+  }
   if (p[0] === 'services') { fresh(S.services, b); S.services.push({ ...svc(b.name, b.ns, b.type, +b.port, 30000 + Math.floor(Math.random() * 2700), [b.target.split('/')[1]], b.type === 'LoadBalancer' ? ['192.168.10.53'] : []), created: new Date().toISOString() }); }
   if (p[0] === 'ingresses') { if (!/\..+/.test(b.host)) fail('Adresse: vollständigen Namen angeben, zum Beispiel app.example.com.'); S.ingresses.push({ ns: b.ns, name: b.name, class: 'traefik', tls: Boolean(b.tlsSecret), address: [], rules: [{ host: b.host, path: '/', service: b.service, port: b.port }], created: new Date().toISOString() }); }
   return {};
