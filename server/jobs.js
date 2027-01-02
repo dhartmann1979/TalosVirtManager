@@ -15,12 +15,16 @@ export function start(node, title, work, after = () => {}, extra = {}) {
   if (jobs.some(j => j.node === node && j.status === 'running')) throw conflict('Auf diesem Node läuft bereits eine Aktion.');
   const job = { id: crypto.randomUUID(), node, title, status: 'running', started: new Date().toISOString(), log: '', ...extra };
   const log = t => { job.log = (job.log + (t.endsWith('\n') ? t : `${t}\n`)).slice(-20_000); };
-  jobs.unshift(job); jobs.splice(20);
+  jobs.unshift(job); trim();
   work(log, job).then(() => { job.status = 'done'; }, e => { job.status = 'failed'; log(`Fehler: ${e.message}`); })
     .finally(() => { job.ended = new Date().toISOString(); job.cancellable = false; invalidate(); after(); });
   return job;
 }
 
+/** Die letzten 20 bleiben sichtbar. Laufende Arbeiten fallen nie heraus, auch wenn es mehr sind. */
+function trim() {
+  for (let i = jobs.length - 1; i >= 0 && jobs.length > 20; i--) if (jobs[i].status !== 'running') jobs.splice(i, 1);
+}
 export function cancel(id) {
   const j = jobs.find(x => x.id === id);
   if (!j?.cancellable || j.status !== 'running') throw conflict('Diese Aktion lässt sich nicht mehr abbrechen.');

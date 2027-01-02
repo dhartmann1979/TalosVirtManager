@@ -2,7 +2,7 @@
 
 # Handbuch TalosVirtManager
 
-Stand: Version 0.11.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.12.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -147,22 +147,21 @@ Module sind Zusätze für Talos, zum Beispiel für iSCSI oder Grafikkarten. **Mo
 
 ## 5. Übersicht
 
-### Suche und untere Leiste
+### Kopfzeile
 
-![Suchfeld am oberen Rand](bilder/kopfleiste.png)
+![Kopfzeile mit Suche, Zustand des Clusters und Knöpfen](bilder/kopfleiste.png)
 
-**1. Suche über alles.** Findet VMs, Apps, Nodes, Volumes und Freigaben nach Name, Bereich oder Adresse. Die Taste `/` springt hinein, Enter öffnet den ersten Treffer.
+Die Kopfzeile ist auf jeder Seite da.
 
-![Leiste am unteren Rand mit Zustand und Symbolen](bilder/fussleiste.png)
+1. **Suche über alles.** Findet VMs, Apps, Nodes, Volumes und Freigaben nach Name, Bereich oder Adresse. Die Taste `/` springt hinein, Enter öffnet den ersten Treffer.
+2. **Zustand des Clusters:** Nodes und VMs, dazu die gerade laufende Arbeit. Auf kleinen Bildschirmen ausgeblendet.
+3. **Meldungen.** Die Zahl zeigt, wie viel gerade nicht stimmt. Ein Klick führt direkt hin.
+4. **Hilfe:** Version, Updates, Handbuch und „Info und Rechtliches“ mit den Hinweisen zu Marken und Logos. Eine Zahl am Knopf heißt: Es gibt eine neue Version.
+5. **Konto:** helles oder dunkles Design, Passwort ändern und abmelden.
 
-Die Leiste unten ist auf jeder Seite da. Links steht der Zustand des Clusters, rechts die Knöpfe:
+Laufen Arbeiten wie Backups, Umzüge von Daten oder Neustarts, erscheint vor den Meldungen ein weiterer Knopf dafür.
 
-1. **Laufende Arbeiten** wie Backups, Umzüge von Daten und Neustarts.
-2. **Meldungen.** Die Zahl zeigt, wie viel gerade nicht stimmt. Ein Klick führt direkt hin.
-3. **Helles oder dunkles Design.** Dein Browser merkt sich die Wahl.
-4. **Konto.** Passwort ändern und abmelden.
-
-Ganz rechts öffnet **Info & Rechtliches** die Hinweise zu Marken und Logos.
+<img src="bilder/menue-hilfe.png" alt="Geöffnetes Menü Hilfe" width="280"> <img src="bilder/menue-konto.png" alt="Geöffnetes Konto-Menü" width="280">
 
 ### Auslastung live
 
@@ -183,7 +182,7 @@ Laufen gerade Arbeiten an Nodes, erscheint zusätzlich **Laufende Arbeiten** mit
 
 Auf dem Handy liegt das Menü unten:
 
-<img src="bilder/handy.png" alt="Liste der VMs auf dem Handy mit Menü am unteren Rand" width="300">
+<img src="bilder/handy.png" alt="Liste der VMs auf dem Handy mit Navigation am unteren Rand" width="300">
 
 ## 6. Virtuelle Maschinen
 

@@ -1,7 +1,7 @@
 // Alle schreibenden Aktionen und Detailabfragen der Oberfläche.
 import { stringify } from 'yaml';
 import { get, post, put, merge, del, kube, url, virtSub, KubeError, ownNamespace } from './k8s.js';
-import { state, history } from './state.js';
+import { state, history, fresh } from './state.js';
 import * as m from './manifests.js';
 import * as talos from './talos.js';
 import * as jobs from './jobs.js';
@@ -41,7 +41,10 @@ function protect(ns) { if (ns === ownNamespace) throw new InputError('TalosVirtM
 /** Schlüssel: „METHODE Muster“. Platzhalter kommen dekodiert in p an, der Body in b, die Query in q. */
 export const routes = {
   // Verläufe können lang werden, hier reicht die letzte Zeile.
-  'GET /state': async () => ({ ...(await state()), ...update.running(), jobs: jobs.jobs.map(({ log, ...j }) => ({ ...j, log: log.trim().split('\n').pop() })), setup: { ...(await state()).setup, talosReady: talos.available() } }),
+  'GET /state': async () => {
+    const s = await state();
+    return { ...s, ...update.running(), jobs: jobs.jobs.map(({ log, ...j }) => ({ ...j, log: log.trim().split('\n').pop() })), setup: { ...s.setup, talosReady: talos.available() } };
+  },
   'GET /jobs/:id': async p => ({ text: jobs.jobs.find(j => j.id === p.id)?.log || '' }),
   'GET /update': (p, b, q) => update.overview(q.get('neu') === '1'),
   'POST /update': () => update.install(),
@@ -53,7 +56,7 @@ export const routes = {
   },
   'GET /apps/updates': async (p, b, q) => ({ apps: await versions.appUpdates((await state()).apps, q.get('neu') === '1') }),
   'GET /internet': () => versions.internet(),
-  'GET /history': async (p, b, q) => { await state(); return { now: Date.now(), samples: history(Number(q.get('since')) || 0) }; },
+  'GET /history': async (p, b, q) => { await fresh(6000); return { now: Date.now(), samples: history(Number(q.get('since')) || 0) }; },
   'GET /prepare': () => prepare.overview(),
   'POST /prepare': () => prepare.begin(),
   'DELETE /prepare': () => prepare.stop(),

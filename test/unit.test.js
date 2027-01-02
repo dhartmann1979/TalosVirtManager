@@ -7,6 +7,9 @@ import * as m from '../server/manifests.js';
 import { qty, build } from '../server/state.js';
 import { redact, parseServices, upgradeArgs } from '../server/talos.js';
 import { evictable } from '../server/jobs.js';
+import * as jobs from '../server/jobs.js';
+import { memo } from '../server/memo.js';
+import { limited } from '../server/talos.js';
 import * as disks from '../server/disks.js';
 import { missing as needs, schematic, modules, lacking } from '../server/prepare.js';
 import { parseStream } from '../server/talos.js';
@@ -283,4 +286,22 @@ test('Externer Speicher: iSCSI für VMs als Blockgerät, unsinnige Angaben werde
   const o = external(b);
   assert.equal(o.pvc.spec.volumeMode, 'Block'); assert.equal(o.pv.spec.iscsi.targetPortal, '192.0.2.10:3260'); assert.equal(o.pv.spec.persistentVolumeReclaimPolicy, 'Retain'); assert.equal(o.secret, undefined);
   for (const bad of [{ iqn: 'x' }, { portal: 'a b' }, { ns: 'kube-system' }, { user: 'nur' }, { kind: 'nfs', host: 'h', path: '/../x' }]) assert.throws(() => external({ ...b, ...bad }));
+});
+
+test('Merker: ein Durchgang zur Zeit, nach einer Änderung neu', async () => {
+  let runs = 0, done;
+  const get = memo(() => new Promise(r => { const n = ++runs; done = () => r(n); }), 60_000);
+  const a = get(), b = get(); assert.equal(a, b); done(); assert.equal(await a, 1); assert.equal(await get(), 1);
+  get.forget(); const c = get(), finishOld = done; get.forget(); const d = get(); done(); finishOld();
+  assert.deepEqual([await c, await d, await get()], [2, 3, 3]);
+});
+test('Laufende Arbeiten bleiben in der Liste, auch wenn es mehr als 20 sind', () => {
+  for (let i = 0; i < 25; i++) jobs.start(`n${i}`, 'Test', () => new Promise(() => {}));
+  assert.equal(jobs.jobs.length, 25); jobs.jobs.length = 0;
+});
+test('talosctl: höchstens drei Aufrufe zugleich, alle kommen dran', async () => {
+  let now = 0, most = 0;
+  const work = async i => { most = Math.max(most, ++now); await new Promise(r => setTimeout(r, 5)); now--; if (i === 2) throw new Error('x'); return i; };
+  const out = await Promise.allSettled(Array.from({ length: 10 }, (_, i) => limited(() => work(i))));
+  assert.equal(most, 3); assert.equal(out.filter(o => o.status === 'fulfilled').length, 9);
 });

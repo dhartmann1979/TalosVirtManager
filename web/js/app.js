@@ -434,17 +434,23 @@ const refocus = (root, k) => { if (k) [...root.querySelectorAll('button')].find(
 
 let topKey = '';
 function drawTop() {
-  const bad = problems(), run = S.jobs.filter(j => j.status === 'running'), dark = document.documentElement.dataset.theme !== 'light';
-  const out = String(h`<details class="menu" name="top"><summary class="btn" aria-label="Laufende Arbeiten: ${run.length}" title="Laufende Arbeiten">${icon('tasks')}${run.length > 0 && h`<em class="run">${run.length}</em>`}</summary><div>${run.length ? h`<ul>${run.map(j => h`<li><b>${j.title}: ${j.node}</b><span class="small">${j.log.trim().split('\n').pop()}</span></li>`)}</ul>` : h`<p>Gerade läuft keine Arbeit.</p>`}</div></details>
+  const bad = problems(), run = S.jobs.filter(j => j.status === 'running'), dark = document.documentElement.dataset.theme !== 'light', update = U?.latest && !U.installing;
+  const out = String(h`${S.jobs.length > 0 && h`<details class="menu" name="top"><summary class="btn" aria-label="Laufende Arbeiten: ${run.length}" title="Laufende Arbeiten">${icon('tasks')}${run.length > 0 && h`<em class="run">${run.length}</em>`}</summary><div>${run.length ? h`<ul>${run.map(j => h`<li><b>${j.title}: ${j.node}</b><span class="small">${j.log.trim().split('\n').pop()}</span></li>`)}</ul>` : h`<p>Gerade läuft keine Arbeit.</p>`}</div></details>`}
     <details class="menu" name="top"><summary class="btn" aria-label="Meldungen: ${bad.length}" title="Meldungen">${icon('bell')}${bad.length > 0 && h`<em>${bad.length}</em>`}</summary><div>${bad.length ? bad.slice(0, 8).map(([s, t, , o]) => o && o[0] !== '#' ? h`<button data-open="${o}"><b>${t}</b><br><span class="small">${s[1]}</span></button>` : h`<button data-act="goto" data-id="${o || '#speicher'}"><b>${t}</b><br><span class="small">${s[1]}</span></button>`) : h`<p>Alles in Ordnung.</p>`}</div></details>
-    <button class="btn" data-act="theme" aria-label="${dark ? 'Helles' : 'Dunkles'} Design" title="${dark ? 'Helles' : 'Dunkles'} Design">${icon(dark ? 'sun' : 'moon')}</button>
-    <details class="menu" name="top"><summary class="btn" aria-label="Konto" title="Konto">${icon('user')}</summary><div><button data-act="password">Passwort ändern</button>${!demo && h`<button data-act="logout">Abmelden</button>`}</div></details>`);
+    <details class="menu" name="top"><summary class="btn" aria-label="Hilfe${update ? ': Update verfügbar' : ''}" title="Hilfe">${icon('help')}${update && h`<em class="run">1</em>`}</summary><div>
+      <p class="mh">${U?.current ? `Version ${U.current}` : 'TalosVirtManager'}<small>${demo ? 'Demo mit Beispieldaten' : `Kubernetes ${S.version}`}</small></p>
+      <a href="#einstellungen" data-act="setupTab" data-id="updates">${update ? `Auf ${U.latest} aktualisieren` : 'Versionen und Updates'}</a>
+      <a href="https://github.com/dhartmann1979/TalosVirtManager/blob/main/docs/HANDBUCH.md" target="_blank" rel="noopener">Handbuch</a>
+      <button data-act="legal">Info und Rechtliches</button></div></details>
+    <details class="menu" name="top"><summary class="btn avatar" aria-label="Konto" title="Konto">A</summary><div>
+      <p class="mh">Administrator<small>Angemeldet an diesem Cluster</small></p>
+      <button data-act="theme">${dark ? 'Helles Design' : 'Dunkles Design'}</button><button data-act="password">Passwort ändern</button>${!demo && h`<button data-act="logout">Abmelden</button>`}</div></details>`);
   if (out === topKey) return;
-  const box = $('icons'), was = [...box.querySelectorAll('details')].findIndex(d => d.open), f = focusKey(box); topKey = out; box.innerHTML = out; if (was >= 0) box.querySelectorAll('details')[was].open = true; refocus(box, f);
+  const box = $('icons'), was = box.querySelector('details[open] > summary')?.title, f = focusKey(box); topKey = out; box.innerHTML = out; if (was) { const d = box.querySelector(`summary[title="${was}"]`); if (d) d.parentElement.open = true; } refocus(box, f);
 }
 function drawBar() {
-  const n = problems().length, job = S.jobs.find(j => j.status === 'running'), ready = S.nodes.filter(x => x.ready).length;
-  put($('barinfo'), h`<a href="#uebersicht" class="status ${n ? 'warn' : 'ok'}">${n ? `${n} ${n === 1 ? 'Meldung' : 'Meldungen'}` : 'Alles läuft'}</a><span>${ready}/${S.nodes.length} Nodes</span><span>${S.vms.filter(v => v.status === 'Running').length}/${S.vms.length} VMs</span>${job && h`<span class="status busy">${job.title}: ${job.node}</span>`}<span class="long">${demo ? 'Demo mit Beispieldaten' : `Kubernetes ${S.version}`}</span>${U?.current && h`<a class="long" href="#einstellungen">Version ${U.current}${U.latest ? `, ${U.latest} verfügbar` : ''}</a>`}`);
+  const job = S.jobs.find(j => j.status === 'running'), ready = S.nodes.filter(x => x.ready).length;
+  put($('stat'), h`<a href="#nodes" class="${ready < S.nodes.length ? 'bad' : ''}">${ready}/${S.nodes.length} Nodes</a><a href="#vms">${S.vms.filter(v => v.status === 'Running').length}/${S.vms.length} VMs</a>${job && h`<span class="status busy">${job.title}: ${job.node}</span>`}${demo && h`<span class="demo">Demo</span>`}`);
 }
 function drawHits() {
   const q = $('find').value.trim().toLowerCase(), box = $('hits'); box.hidden = !q || !S; if (box.hidden) return;
@@ -457,7 +463,7 @@ $('find').addEventListener('keydown', e => { if (e.key === 'Enter') $('hits').qu
 $('hits').addEventListener('keydown', e => { const b = document.activeElement, n = e.key === 'ArrowDown' ? b.nextElementSibling : e.key === 'ArrowUp' ? b.previousElementSibling || $('find') : null; if (n) { e.preventDefault(); n.focus(); } if (e.key === 'Escape') { $('hits').hidden = true; $('find').focus(); } });
 document.addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest('input,textarea,select,[contenteditable],#desk,dialog') && $('desk').hidden && !$('shell').hidden) { e.preventDefault(); $('find').focus(); } });
 document.addEventListener('click', e => { const more = document.querySelector('#nav .more[open]'); if (more && (!more.contains(e.target) || e.target.closest('a'))) more.open = false; });
-document.addEventListener('click', e => { if (!e.target.closest('#finder') || e.target.closest('#hits button')) $('hits').hidden = true; for (const d of document.querySelectorAll('#icons details[open]')) if (!d.contains(e.target) || e.target.closest('.menu>div button')) d.open = false; });
+document.addEventListener('click', e => { if (!e.target.closest('#finder') || e.target.closest('#hits button')) $('hits').hidden = true; for (const d of document.querySelectorAll('#icons details[open]')) if (!d.contains(e.target) || e.target.closest('.menu>div button, .menu>div a')) d.open = false; });
 
 const MAIN = ['uebersicht', 'vms', 'apps', 'nodes'];
 const GROUPS = { vms: 'Betrieb', nodes: 'Infrastruktur', einstellungen: 'System' };
@@ -528,7 +534,16 @@ async function loadDrives(force) {
   draw();
 }
 let timer, soloOpen = false;
-const loop = async () => { clearTimeout(timer); if ((!document.hidden || !$('desk').hidden) && $('login').hidden) await load(); timer = setTimeout(loop, waiting || S?.vms.some(v => vmStatus(v)[0] === 'busy') || S?.jobs.some(j => j.status === 'running') ? 2500 : 5000); };
+// Immer nur eine Abfrage-Kette: Kommt ein Tabwechsel dazwischen, darf keine zweite entstehen.
+let looping = false;
+const loop = async () => {
+  if (looping) return;
+  looping = true; clearTimeout(timer);
+  try { if ((!document.hidden || !$('desk').hidden) && $('login').hidden) await load(); } finally {
+    looping = false;
+    timer = setTimeout(loop, waiting || S?.vms.some(v => vmStatus(v)[0] === 'busy') || S?.jobs.some(j => j.status === 'running') ? 2500 : 5000);
+  }
+};
 document.addEventListener('visibilitychange', () => { if (!document.hidden) loop(); });
 
 function login() {

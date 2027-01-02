@@ -68,16 +68,18 @@ function draw(c, now) {
   const stats = c.parentElement.querySelector('.stats');
   if (stats) { const seen = pts.filter(p => p[2] >= end - span).map(p => p[1]); const text = seen.length ? `Mittel ${Math.round(seen.reduce((a, b) => a + b, 0) / seen.length)} %, Höchstwert ${Math.round(Math.max(...seen))} %, Tiefstwert ${Math.round(Math.min(...seen))} %` : ''; if (stats.textContent !== text) stats.textContent = text; }
 }
-// Ohne Graphen auf der Seite passiert nichts. Wer weniger Bewegung möchte, sieht einen Schritt je Sekunde.
+// Zehn Bilder je Sekunde reichen: Die Kurve wandert nur wenige Pixel je Sekunde. Ohne Graphen auf der Seite
+// wird nur viermal je Sekunde nachgesehen. Wer weniger Bewegung möchte, sieht einen Schritt je Sekunde.
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 function frame(ts) {
-  requestAnimationFrame(frame);
   // Neu eingesetzte Flächen sofort zeichnen, sonst blieben sie nach jedem Neuaufbau der Seite kurz leer.
-  const due = ts - last >= (calm.matches ? 1000 : 33);
+  const due = ts - last >= (calm.matches ? 1000 : 100);
   if (due) last = ts;
-  const all = [...document.querySelectorAll('canvas[data-g]')].filter(c => due || !painted.has(c));
-  if (!all.length) return;
-  poll();
-  for (const c of all) draw(c, Date.now() + skew);
+  const all = document.querySelectorAll('canvas[data-g]');
+  if (all.length) {
+    poll();
+    for (const c of all) if (due || !painted.has(c)) draw(c, Date.now() + skew);
+    requestAnimationFrame(frame);
+  } else setTimeout(() => requestAnimationFrame(frame), 250);
 }
 requestAnimationFrame(frame);

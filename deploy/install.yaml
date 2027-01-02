@@ -98,7 +98,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: talosvirtmanager
-          image: ghcr.io/dhartmann1979/talosvirtmanager:0.11.0
+          image: ghcr.io/dhartmann1979/talosvirtmanager:0.12.0
           imagePullPolicy: IfNotPresent
           env:
             - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }

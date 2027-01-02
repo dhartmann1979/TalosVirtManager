@@ -233,6 +233,8 @@ class Session {
   // Rückblick: jede Sekunde ein Bild, wenn sich etwas geändert hat. Bleibt nur im Browser.
   record() {
     const c = this.links.vnc?.canvas; if (!c?.width || this.links.vnc.state !== 'live') return;
+    // Während des Rückblicks verschiebt sich nichts unter dem Regler: Ist die Grenze erreicht, pausiert die Aufnahme.
+    if (this.back && this.frames.length >= FRAMES) return;
     const s = this.small ||= Object.assign(document.createElement('canvas'), { width: 96, height: 54 }), g = s.getContext('2d', { willReadFrequently: true });
     g.drawImage(c, 0, 0, 96, 54); const px = g.getImageData(0, 0, 96, 54).data; let diff = this.px ? 0 : 99;
     if (this.px) for (let i = 1; i < px.length && diff < 3; i += 4) if (Math.abs(px[i] - this.px[i]) > 20) diff++;
@@ -329,6 +331,8 @@ export function paintShots() { document.querySelectorAll('img[data-shot]').forEa
 export async function refreshShots() {
   if (loading || document.hidden || !desk.hidden) return;
   loading = true;
+  // Bilder gelöschter VMs freigeben.
+  for (const [id, u] of shots) if (!hooks.find(...id.split('/'))) { URL.revokeObjectURL(u); shots.delete(id); }
   try {
     for (const i of document.querySelectorAll('img[data-shot]')) {
       const r = i.getBoundingClientRect(), id = i.dataset.shot; if (r.bottom < 0 || r.top > innerHeight) continue;

@@ -77,12 +77,13 @@ const shots = new Map();
 export function screenshot(ns, name) {
   const id = `${ns}/${name}`, now = Date.now(), hit = shots.get(id);
   if (hit && now - hit.at < 4000) return hit.data;
-  for (const [k, v] of shots) if (now - v.at > 60_000) shots.delete(k);
   const data = kube('GET', virtSub('virtualmachineinstances', ns, name, 'vnc/screenshot'), undefined, { binary: true }).then(b => {
     if (b.length < 8 || b.readUInt32BE(0) !== 0x89504e47) throw new KubeError(502, 'Kein Bild erhalten.');
     return b;
   });
-  data.catch(() => shots.delete(id));
-  shots.set(id, { at: now, data });
+  const entry = { at: now, data };
+  data.catch(() => { if (shots.get(id) === entry) shots.delete(id); });
+  shots.set(id, entry);
+  setTimeout(() => { if (shots.get(id) === entry) shots.delete(id); }, 60_000).unref();
   return data;
 }

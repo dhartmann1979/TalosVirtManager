@@ -2,6 +2,15 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Kopfzeile, Leistung und Fehlersuche (02.01.2027, Version 0.12.0)
+
+- **Alles in der Kopfzeile** (Wunsch): Die Leiste am unteren Rand ist wieder weg. Rechts oben Arbeiten, Meldungen, Hilfe (Version, Updates, Handbuch, Info) und der Avatar für das Konto (Design, Passwort, Abmelden).
+- **Merker** (server/memo.js): Zustand, Backups, Laufwerke und Vorbereitung laden immer nur einmal zugleich, die Frist zählt ab dem Ergebnis. Vorher starteten bei langsamem Cluster mehrere Durchgänge nebeneinander.
+- **Ohne offene Seite** liest der Server nur noch die Messwerte für die Graphen (`fresh` in server/state.js), nicht den ganzen Cluster. `/history` löst kein volles Laden mehr aus.
+- **Arbeitsspeicher:** höchstens drei talosctl-Prozesse zugleich (jeder zählt gegen die Grenze des Pods). Die Zertifikats-Bibliothek wird nur beim allerersten Start geladen.
+- **Gefundene Fehler:** Bei mehr als 20 Arbeiten fielen laufende aus der Liste. Ein Tabwechsel konnte eine zweite Abfrage-Kette starten. Warnungen wurden aus den ersten 500 aller Ereignisse gesucht, jetzt fragt die App nur Warnungen ab. Im Rückblick der Konsole wuchs der Bildspeicher ohne Grenze.
+- **Gemessen** mit nachgestellter API (300 Pods, 30 VMs), nicht auf einem echten Cluster: ohne offene Seite Rechenzeit 0,68 auf 0,11 s je Minute, Speicher 90 auf 66 MB, Daten von der API 14,6 auf 1,6 MB je Minute.
+
 ## Mehr Systeme und Apps, Leiste unten (02.01.2027, Version 0.11.0)
 
 - **Leiste unten** (Wunsch): Zustand links, Arbeiten, Meldungen, Design, Konto und „Info & Rechtliches“ rechts. Oben bleibt nur die Suche.

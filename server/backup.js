@@ -6,6 +6,7 @@ import { get, list, post, put, merge, del, url, virtSub, ownNamespace } from './
 import { state, isSystem } from './state.js';
 import { InputError, MANAGED, name as label, int, HOOK, hasClip, clipAnnotation } from './manifests.js';
 import { start, jobs } from './jobs.js';
+import { memo } from './memo.js';
 
 const fail = m => { throw new InputError(m); };
 const conflict = m => Object.assign(new Error(m), { status: 409 });
@@ -143,7 +144,7 @@ async function readPlan() {
 export async function setPlan(b) {
   const s = plan(b), o = { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: CONFIG, namespace: ownNamespace, labels: MANAGED }, data: { plan: JSON.stringify(s) } };
   await merge(configUrl, { data: o.data }).catch(e => { gone(e); return post(url('configmap', ownNamespace), o); });
-  schedule = s; tried.clear(); forget(); return {};
+  schedule = s; tried.clear(); idle = { term: 0, at: 0 }; forget(); return {};
 }
 
 // ---------- Stand ----------
@@ -165,12 +166,9 @@ export function collect(backups) {
 }
 let cluster;
 const clusterId = async () => cluster ||= (await get(url('namespace', null, 'kube-system'))).metadata.uid;
-let cache, cachedAt = 0;
-export const forget = () => { cachedAt = 0; };
-async function read(fresh) {
-  if (!fresh && cache && Date.now() - cachedAt < 4000) return cache;
-  cachedAt = Date.now(); cache = load().catch(e => { cachedAt = 0; throw e; }); return cache;
-}
+const cached = memo(load, 4000);
+export const forget = () => cached.forget();
+const read = fresh => { if (fresh) cached.forget(); return cached(); };
 async function load() {
   const [s, t, backups, volumes, p, me] = await Promise.all([state(), get(lh('backuptargets', 'default')).catch(gone), list(lh('backups')), list(lh('volumes')), readPlan(), clusterId()]);
   if (!t || backups === null) return { longhorn: false, items: [], sets: [], plan: p };
@@ -366,10 +364,17 @@ export function due(d, attempts, now = Date.now()) {
     const a = attempts.get(i.key); return !a || a.due !== d.last || (a.count < 3 && now - a.at > 1800_000);
   }) || null;
 }
+// Steht zum letzten Termin nichts mehr an, reicht ein Blick alle fünf Minuten: Der Stand dafür liest den ganzen Cluster.
+let idle = { term: 0, at: 0 };
 export async function tick() {
-  if (ticking || !(await readPlan())?.on || busy()) return; ticking = true;
+  const p = await readPlan();
+  if (ticking || !p?.on || busy()) return;
+  const last = term(p, -1);
+  if (idle.term === last && Date.now() - idle.at < 300_000) return;
+  ticking = true;
   try {
     const d = await read(), i = due(d, tried);
+    if (!i && d.longhorn && d.target.ready) idle = { term: last, at: Date.now() };
     if (i) { const a = tried.get(i.key); tried.set(i.key, { due: d.last, at: Date.now(), count: a?.due === d.last ? a.count + 1 : 1 }); await run(i, 'auto'); } else if (Date.now() - tidied > 3600_000) { tidied = Date.now(); await tidy(); }
   } finally { ticking = false; }
 }

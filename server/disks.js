@@ -5,6 +5,7 @@ import { state } from './state.js';
 import { InputError } from './manifests.js';
 import * as talos from './talos.js';
 import { start } from './jobs.js';
+import { memo } from './memo.js';
 
 const fail = m => { throw new InputError(m); };
 const conflict = m => Object.assign(new Error(m), { status: 409 });
@@ -66,14 +67,9 @@ export function model({ disks, system, found, volumes }, lh, localPaths) {
   return { disks: out, raw: all };
 }
 
-let cache, cachedAt = 0;
-export const forget = () => { cachedAt = 0; };
-async function read(fresh) {
-  if (!fresh && cache && Date.now() - cachedAt < 8000) return cache;
-  cachedAt = Date.now();
-  cache = load().catch(e => { cachedAt = 0; throw e; });
-  return cache;
-}
+const cached = memo(load, 8000);
+export const forget = () => cached.forget();
+const read = fresh => { if (fresh) cached.forget(); return cached(); };
 async function load() {
   const s = await state(), nodes = s.nodes.filter(n => n.ready && n.ip);
   const [lh, local] = await Promise.all([list(LH), get(LOCAL).catch(e => { if ([403, 404].includes(e.status)) return null; throw e; })]);

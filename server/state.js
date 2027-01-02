@@ -1,6 +1,7 @@
 // Liest den Cluster und übersetzt ihn in das einfache Modell der Oberfläche.
 import { get, list, url } from './k8s.js';
 import { hasClip } from './manifests.js';
+import { memo } from './memo.js';
 
 /** Kubernetes-Mengen wie 500m, 4Gi oder 1e9 in eine Zahl umrechnen. */
 export function qty(v) {
@@ -168,8 +169,6 @@ export function build(r) {
   };
 }
 
-let cache, cachedAt = 0;
-export const invalidate = () => { cachedAt = 0; };
 // Verlauf für die Graphen (Nodes und laufende VMs): die letzte Stunde, nur im Arbeitsspeicher.
 const samples = [];
 export function sample(s, t = Date.now()) {
@@ -179,24 +178,35 @@ export function sample(s, t = Date.now()) {
   while (samples.length && t - samples[0].t > 3600_000) samples.shift();
 }
 export const history = (since = 0) => samples.filter(x => x.t > since);
-export async function state() {
-  if (cache && Date.now() - cachedAt < 1500) return cache;
-  cachedAt = Date.now();
-  cache = load().catch(e => { cachedAt = 0; throw e; });
-  return cache;
+export const state = memo(load, 1500);
+export const invalidate = () => state.forget();
+const NODE_METRICS = '/apis/metrics.k8s.io/v1beta1/nodes', VM_METRICS = '/apis/metrics.k8s.io/v1beta1/pods?labelSelector=kubevirt.io%3Dvirt-launcher';
+/** Nur die Messwerte für die Graphen. Ohne offene Seite wäre alles andere umsonst gelesen. */
+const measure = memo(async () => {
+  const metrics = await list(NODE_METRICS).catch(() => null);
+  if (!metrics) return;
+  const [podMetrics, nodes, pods, vms, vmis] = await Promise.all([list(VM_METRICS).catch(() => null), list(url('node')), list(`${url('pod')}?labelSelector=kubevirt.io%3Dvirt-launcher`), list(url('vm')), list(url('vmi'))]);
+  const none = Object.fromEntries(['namespaces', 'pvcs', 'services', 'deployments', 'statefulsets', 'daemonsets', 'ingresses', 'classes', 'ingressClasses', 'events'].map(k => [k, []]));
+  const out = build({ ...none, metrics, podMetrics, nodes, pods, vms, vmis });
+  // Ohne Messwert stünde hier nur die Reservierung, und die ist ohne alle Pods falsch.
+  sample({ ...out, nodes: out.nodes.filter(n => n.measured) });
+}, 4000);
+/** Sorgt dafür, dass der letzte Messpunkt nicht älter als maxAge ist. */
+export async function fresh(maxAge) {
+  if (!samples.length || Date.now() - samples.at(-1).t >= maxAge) await measure();
 }
 async function load() {
   const paths = {
     nodes: url('node'), pods: url('pod'), namespaces: url('namespace'), pvcs: url('volume'), services: url('service'),
     deployments: url('deployment'), statefulsets: url('statefulset'), daemonsets: url('daemonset'), ingresses: url('ingress'),
     classes: '/apis/storage.k8s.io/v1/storageclasses', ingressClasses: '/apis/networking.k8s.io/v1/ingressclasses',
-    events: '/api/v1/events?limit=500', vms: url('vm'), kubevirts: url('kubevirt'), vmis: url('vmi'), migrations: url('migration'), dvs: url('datavolume'),
+    events: '/api/v1/events?fieldSelector=type%3DWarning&limit=500', vms: url('vm'), kubevirts: url('kubevirt'), vmis: url('vmi'), migrations: url('migration'), dvs: url('datavolume'),
     snapshots: url('snapshot'), restores: url('restore'), snapshotClasses: '/apis/snapshot.storage.k8s.io/v1/volumesnapshotclasses',
     talosApi: url('talosaccess'),
   };
   const keys = Object.keys(paths);
   const [version, metrics, podMetrics, ...rest] = await Promise.all([
-    get('/version'), list('/apis/metrics.k8s.io/v1beta1/nodes').catch(() => null), list('/apis/metrics.k8s.io/v1beta1/pods?labelSelector=kubevirt.io%3Dvirt-launcher').catch(() => null), ...keys.map(k => list(paths[k])),
+    get('/version'), list(NODE_METRICS).catch(() => null), list(VM_METRICS).catch(() => null), ...keys.map(k => list(paths[k])),
   ]);
   const out = build({ version, metrics, podMetrics, ...Object.fromEntries(keys.map((k, i) => [k, rest[i]])) });
   sample(out);

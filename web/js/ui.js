@@ -9,6 +9,7 @@ export const put = (el, x) => { el.innerHTML = part(x); };
 
 // Das kantige Icon-Set von Tafkardarso: Striche auf einem 24er-Raster und je eine halb durchsichtige Fläche.
 export const ICONS = {
+  help: ['M8 3h8l5 5v8l-5 5H8l-5-5V8z M9.500 9.500L11 8h2l1.500 1.500v1L12 12.500V14 M12 16v1.500', 'M8 3h8l5 5v8l-5 5H8l-5-5V8z'],
   external: ['M14 4h6v6 M20 4l-9 9 M19 14v4l-2 2H4V7l2-2h5', 'M4 7l2-2h5v8l3 1.500V20H4z'],
   trash: ['M4 6.500h16 M9 6.500v-3h6v3 M6 6.500l1 14.500h10l1-14.500 M10 10.500V17 M14 10.500V17', 'M6 6.500l1 14.500h10l1-14.500z'],
   more: ['M4 11h2v2H4z M11 11h2v2h-2z M18 11h2v2h-2z', 'M4 11h2v2H4z M11 11h2v2h-2z M18 11h2v2h-2z'],

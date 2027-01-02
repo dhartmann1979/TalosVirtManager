@@ -8,7 +8,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import * as auth from './auth.js';
 import { routes } from './actions.js';
-import { invalidate, state } from './state.js';
+import { invalidate, fresh } from './state.js';
 import { reconcile } from './jobs.js';
 import { step } from './prepare.js';
 import * as backup from './backup.js';
@@ -133,8 +133,10 @@ const port = Number(process.env.PORT || 8443);
 srv.listen(port, () => log({ event: 'ready', port, tls: !plain }));
 // Erneuerte Zertifikate ohne Neustart übernehmen.
 if (!plain) setInterval(async () => { try { const c = await auth.tls(); if (c.cert !== cert.cert) { srv.setSecureContext({ ...c, minVersion: 'TLSv1.2' }); cert = c; log({ event: 'certificate' }); } } catch (e) { log({ event: 'certificate', message: e.message }); } }, 600_000).unref();
-const tick = () => reconcile().then(step).then(backup.tick).then(update.tick).catch(e => log({ event: 'reconcile', message: e.message }));
+// Dauert ein Durchgang länger als der Abstand, fällt der nächste aus.
+let ticking = false;
+const tick = () => { if (ticking) return; ticking = true; reconcile().then(step).then(backup.tick).then(update.tick).catch(e => log({ event: 'reconcile', message: e.message })).finally(() => { ticking = false; }); };
 tick(); setInterval(tick, 20_000);
 // Auch ohne offene Seite messen, damit die Graphen beim Öffnen schon Verlauf zeigen.
-setInterval(() => state().catch(() => {}), 15_000).unref();
+setInterval(() => fresh(14_000).catch(() => {}), 15_000).unref();
 process.on('SIGTERM', () => { srv.close(() => process.exit(0)); srv.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref(); });

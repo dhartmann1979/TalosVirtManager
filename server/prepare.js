@@ -6,6 +6,7 @@ import { get, list, post, merge, del, url, ownNamespace } from './k8s.js';
 import { state } from './state.js';
 import * as talos from './talos.js';
 import { jobs, power, start } from './jobs.js';
+import { memo } from './memo.js';
 
 export const NAME = 'talosvirtmanager-rollout', NEED = ['iscsi-tools', 'util-linux-tools'];
 const conflict = m => Object.assign(new Error(m), { status: 409 });
@@ -124,19 +125,17 @@ async function wanted() {
 }
 const inspect = async (n, want) => { const [docs, ext] = [await talos.machineConfig(n.ip), await talos.resources(n.ip, 'extensions')]; return { ext, ...missing({ docs, ext }, want, n.talos) }; };
 
-let cache, cachedAt = 0;
-export const forget = () => { cachedAt = 0; };
-export async function overview() {
-  if (!talos.available()) return { ready: false, nodes: [] };
-  if (cache && Date.now() - cachedAt < 30_000) return cache;
+const cached = memo(look, 30_000);
+export const forget = () => cached.forget();
+export const overview = async () => (talos.available() ? cached() : { ready: false, nodes: [] });
+async function look() {
   const want = await wanted(), nodes = [];
   if (want.extensions || want.folder || want.certs) for (const n of want.s.nodes) {
     const r = n.ready ? await inspect(n, want).catch(e => ({ error: e.message })) : { error: 'Node ist nicht erreichbar.' };
     nodes.push({ name: n.name, error: r.error, config: (r.patches || []).length > 0, restart: (r.extensions || []).length > 0 });
   }
   const r = await get(url('configmap', ownNamespace, NAME)).then(c => c.data, e => { if (e.status === 404) return null; throw e; });
-  cachedAt = Date.now(); cache = { ready: true, nodes, rollout: r && { state: r.state, message: r.message || '' } };
-  return cache;
+  return { ready: true, nodes, rollout: r && { state: r.state, message: r.message || '' } };
 }
 const mark = async data => { forget(); await merge(url('configmap', ownNamespace, NAME), { data }); };
 export async function begin() {

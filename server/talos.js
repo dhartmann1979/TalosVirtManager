@@ -16,12 +16,19 @@ function need() {
 }
 const base = ip => ['--talosconfig', TALOSCONFIG, '-n', ip];
 
+// Jeder Aufruf ist ein eigener Prozess mit spürbarem Arbeitsspeicher: höchstens drei zugleich, der Rest wartet.
+let running = 0;
+const waiting = [];
+export async function limited(work) {
+  if (running >= 3) await new Promise(next => waiting.push(next)); else running++;
+  try { return await work(); } finally { if (waiting.length) waiting.shift()(); else running--; }
+}
 function run(args, timeout = 30_000) {
   need();
-  return new Promise((resolve, reject) => execFile(BIN, args, { timeout, maxBuffer: 16 << 20, env: { HOME: os.tmpdir(), PATH: process.env.PATH } }, (e, out, err) => {
+  return limited(() => new Promise((resolve, reject) => execFile(BIN, args, { timeout, maxBuffer: 16 << 20, env: { HOME: os.tmpdir(), PATH: process.env.PATH } }, (e, out, err) => {
     if (e) return reject(Object.assign(new Error(`talosctl: ${(err || e.message).trim().slice(-1500)}`), { status: 502 }));
     resolve({ out, err });
-  }));
+  })));
 }
 
 export function parseServices(out) {

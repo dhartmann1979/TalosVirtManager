@@ -1,6 +1,5 @@
 // Ein Admin-Konto. Passwort, Sitzungsschlüssel und Zertifikat liegen in einem Secret im eigenen Namespace.
 import crypto from 'node:crypto';
-import selfsigned from 'selfsigned';
 import { get, post, merge, url, ownNamespace } from './k8s.js';
 import { InputError } from './manifests.js';
 
@@ -17,6 +16,7 @@ export async function init() {
     if (e.status !== 404) throw e;
     const abc = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     const until = new Date(); until.setFullYear(until.getFullYear() + 5);
+    const { default: selfsigned } = await import('selfsigned');
     const cert = await selfsigned.generate([{ name: 'commonName', value: 'TalosVirtManager' }], { keyType: 'ec', curve: 'P-256', algorithm: 'sha256', notAfterDate: until });
     await post(url('secret', ownNamespace), {
       apiVersion: 'v1', kind: 'Secret', type: 'Opaque', metadata: { name: NAME, namespace: ownNamespace },

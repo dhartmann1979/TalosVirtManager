@@ -96,7 +96,7 @@ export async function attach(ns, name, b) {
   } else {
     const size = int(b.size, 1, 65536, 'Größe in GB'), s = await state();
     const first = vm.spec.dataVolumeTemplates?.[0]?.spec.storage || {}, cls = b.storageClass ? label(b.storageClass, 'Speicherklasse') : first.storageClassName;
-    let i = 2; while (s.volumes.some(x => x.ns === ns && x.name === `${name}-disk${i}`) || volumes.some(x => claimOf(x) === `${name}-disk${i}`)) i++;
+    let i = 2; while (s.volumes.some(x => x.ns === ns && x.name === `${name}-disk${i}`) || volumes.some(x => claimOf(x) === `${name}-disk${i}` || x.name === `disk${i}`)) i++;
     claim = `${name}-disk${i}`;
     change.dataVolumeTemplates = [...(vm.spec.dataVolumeTemplates || []), { metadata: { name: claim, labels: MANAGED }, spec: { source: { blank: {} }, storage: { resources: { requests: { storage: `${size}Gi` } }, accessModes: first.accessModes || ['ReadWriteOnce'], ...(first.volumeMode && { volumeMode: first.volumeMode }), ...(cls && { storageClassName: cls }) } } }];
     volumes.push({ name: `disk${i}`, dataVolume: { name: claim } });
