@@ -148,7 +148,7 @@ main() {
       note ""
       note "Longhorn braucht auf jedem Node die Systemerweiterungen iscsi-tools und util-linux-tools."
       note "Fehlen sie, spielt die App sie nacheinander ein. Jeder Node startet dabei einmal neu."
-      if confirm "Darf sie das direkt nach der Installation tun? Bei Nein geht es später unter „Einrichtung“."; then RESTART=1; fi
+      if confirm "Darf sie das direkt nach der Installation tun? Bei Nein geht es später unter „Einstellungen“."; then RESTART=1; fi
     fi
   fi
 
@@ -289,8 +289,8 @@ Y
   note "Adresse:   https://$IP:30443"
   if [ -n "$PW" ]; then note "Passwort:  $PW"; else note "Passwort:  das von dir vergebene"; fi
   note "Der Browser warnt beim ersten Aufruf, weil das Zertifikat selbst erstellt ist."
-  if [ "$RESTART" = 1 ] && [ "$TALOS_OK" = 1 ]; then note "Die Nodes werden jetzt nacheinander vorbereitet. Den Stand siehst du unter „Einrichtung“."
-  elif [ "$DO_STORAGE$DO_METRICS" != 00 ]; then note "Letzter Schritt: Öffne „Einrichtung“ und klicke auf „Nodes vorbereiten“."; fi
-  if [ "$has_storage$DO_STORAGE" = 00 ]; then note "Es gibt noch keinen Speicher. VMs brauchen einen, siehe „Einrichtung“."; fi
+  if [ "$RESTART" = 1 ] && [ "$TALOS_OK" = 1 ]; then note "Die Nodes werden jetzt nacheinander vorbereitet. Den Stand siehst du unter „Einstellungen“."
+  elif [ "$DO_STORAGE$DO_METRICS" != 00 ]; then note "Letzter Schritt: Öffne „Einstellungen“ und klicke auf „Nodes vorbereiten“."; fi
+  if [ "$has_storage$DO_STORAGE" = 00 ]; then note "Es gibt noch keinen Speicher. VMs brauchen einen, siehe „Einstellungen“."; fi
 }
 main "$@"

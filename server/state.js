@@ -170,6 +170,14 @@ export function build(r) {
 
 let cache, cachedAt = 0;
 export const invalidate = () => { cachedAt = 0; };
+// Verlauf für die Graphen der Übersicht: die letzte Stunde, nur im Arbeitsspeicher.
+const samples = [];
+export function sample(s, t = Date.now()) {
+  if (samples.length && t - samples.at(-1).t < 4500) return;
+  samples.push({ t, nodes: Object.fromEntries(s.nodes.map(n => [n.name, [n.cpu.used, n.cpu.total, n.mem.used, n.mem.total]])) });
+  while (samples.length && t - samples[0].t > 3600_000) samples.shift();
+}
+export const history = (since = 0) => samples.filter(x => x.t > since);
 export async function state() {
   if (cache && Date.now() - cachedAt < 1500) return cache;
   cachedAt = Date.now();
@@ -189,5 +197,7 @@ async function load() {
   const [version, metrics, podMetrics, ...rest] = await Promise.all([
     get('/version'), list('/apis/metrics.k8s.io/v1beta1/nodes').catch(() => null), list('/apis/metrics.k8s.io/v1beta1/pods?labelSelector=kubevirt.io%3Dvirt-launcher').catch(() => null), ...keys.map(k => list(paths[k])),
   ]);
-  return build({ version, metrics, podMetrics, ...Object.fromEntries(keys.map((k, i) => [k, rest[i]])) });
+  const out = build({ version, metrics, podMetrics, ...Object.fromEntries(keys.map((k, i) => [k, rest[i]])) });
+  sample(out);
+  return out;
 }

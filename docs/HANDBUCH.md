@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.9.4. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.9.5. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -9,7 +9,7 @@ Stand: Version 0.9.4. Die Bilder zeigen einen Beispielcluster mit erfundenen Nam
 1. [Schnellstart](#1-schnellstart)
 2. [Installieren](#2-installieren)
 3. [Anmelden](#3-anmelden)
-4. [Einrichtung prüfen](#4-einrichtung-prüfen)
+4. [Einstellungen](#4-einstellungen)
 5. [Übersicht](#5-übersicht)
 6. [Virtuelle Maschinen](#6-virtuelle-maschinen)
 7. [Konsole](#7-konsole)
@@ -35,7 +35,7 @@ Stand: Version 0.9.4. Die Bilder zeigen einen Beispielcluster mit erfundenen Nam
 
 2. Die angezeigte Adresse öffnen (`https://NODE-IP:30443`) und die Zertifikatswarnung des Browsers bestätigen.
 3. Mit dem angezeigten Passwort anmelden und es über das Konto-Symbol unten rechts ändern.
-4. Unter **Einrichtung** prüfen, ob alles auf „Bereit“ steht. Steht dort **Nodes vorbereiten**, klicke darauf.
+4. Unter **Einstellungen** prüfen, ob alles auf „Bereit“ steht. Steht dort **Nodes vorbereiten**, klicke darauf.
 5. Unter **VMs** auf **Neue VM** klicken, Namen und Passwort eingeben, **VM anlegen**.
 
 Die VM lädt ihr Betriebssystem und startet von selbst. Unter **VMs** öffnet der Knopf mit dem Bildschirm die Konsole.
@@ -55,7 +55,7 @@ Unter Windows führst du den Befehl in WSL oder Git Bash aus. Auf dem Node selbs
 
 ### Ablauf
 
-Der Installer zeigt zuerst, was er tun wird, und fragt nach. Vorhandenes bleibt in seiner Version. Braucht Longhorn noch Systemerweiterungen, fragt er ein zweites Mal: Dabei startet **jeder Node nacheinander einmal neu**. Bei „Nein“ holst du das später unter **Einrichtung** nach.
+Der Installer zeigt zuerst, was er tun wird, und fragt nach. Vorhandenes bleibt in seiner Version. Braucht Longhorn noch Systemerweiterungen, fragt er ein zweites Mal: Dabei startet **jeder Node nacheinander einmal neu**. Bei „Nein“ holst du das später unter **Einstellungen** nach.
 
 ### Optionen
 
@@ -85,9 +85,9 @@ Eine Anmeldung gilt zwölf Stunden. Nach zehn falschen Versuchen ist eine Minute
 kubectl -n talos-virt-manager get secret talosvirtmanager-admin -o jsonpath='{.data.password}' | base64 -d
 ```
 
-## 4. Einrichtung prüfen
+## 4. Einstellungen
 
-![Seite Einrichtung mit der Liste aller Voraussetzungen](bilder/einrichtung.png)
+![Seite Einstellungen mit der Liste aller Voraussetzungen](bilder/einrichtung.png)
 
 Die Seite hat drei Reiter: **Prüfen**, **Updates** und **Konto**. Unter *Prüfen* steht, ob dem Cluster etwas fehlt. **Bereit** heißt: nichts zu tun. **Fehlt** ist nötig, **Optional** schaltet Zusatzfunktionen frei. **Erneut prüfen** fragt auch den Internetzugang neu ab.
 
@@ -127,6 +127,10 @@ Die Leiste unten ist auf jeder Seite da. Links steht der Zustand des Clusters, r
 
 Ganz rechts öffnet **Info & Rechtliches** die Hinweise zu Marken und Logos.
 
+### Auslastung live
+
+Die Übersicht zeigt CPU und Arbeitsspeicher der letzten fünf Minuten als laufende Graphen, für alle Nodes oder einen einzelnen. Fahre mit der Maus oder dem Finger darüber, um einen Zeitpunkt abzulesen. Kubernetes misst etwa alle 15 Sekunden neu. Ohne Messwerte (metrics-server) fehlen die Graphen.
+
 ### Startseite
 
 ![Übersicht mit nummerierten Bereichen](bilder/uebersicht.png)
@@ -153,7 +157,7 @@ Auf dem Handy liegt das Menü unten:
 3. **Neue VM** anlegen.
 4. **Mehrere VMs auf einmal.** Links ankreuzen, dann erscheint diese Leiste. Aktion wählen, **Ausführen**. Möglich sind Starten, Herunterfahren, Neu starten und Jetzt sichern. VMs, zu denen die Aktion gerade nicht passt, werden übersprungen.
 5. **Name.** Ein Klick öffnet die Details.
-6. **Auslastung.** CPU und Arbeitsspeicher, die die VM gerade braucht. Ab 90 % wird der Balken rot. Dafür müssen unter **Einrichtung** die Messwerte bereit sein.
+6. **Auslastung.** CPU und Arbeitsspeicher, die die VM gerade braucht. Ab 90 % wird der Balken rot. Dafür müssen unter **Einstellungen** die Messwerte bereit sein.
 7. **Schnellzugriff:** Konsole, Neustart, Herunterfahren oder Starten.
 
 Ein Klick auf eine Spaltenüberschrift sortiert die Liste, ein zweiter dreht die Reihenfolge um. Das geht auch bei Apps, Nodes und Volumes.
@@ -531,7 +535,11 @@ VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
 
 ### Aktualisieren aus der Oberfläche
 
-Unter **Einrichtung**, Reiter **Updates**, steht, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. Die Seite zeigt solange **Update läuft** und lädt danach von selbst neu. **Automatisch aktualisieren** ist ab Werk an und lässt sich dort abschalten. Damit bestimmt, wer im GitHub-Repo Veröffentlichungen anlegen darf, welche Version in deinem Cluster läuft. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
+Unter **Einstellungen**, Reiter **Updates**, steht, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. Die Seite zeigt solange **Update läuft** und lädt danach von selbst neu. **Automatisch aktualisieren** ist ab Werk an und lässt sich dort abschalten. Damit bestimmt, wer im GitHub-Repo Veröffentlichungen anlegen darf, welche Version in deinem Cluster läuft. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
+
+### Talos-Module
+
+Unter **Einstellungen**, Reiter **Module**, ergänzt du je Node optionale Talos-Module, zum Beispiel Treiber für Grafikkarten oder einen VPN-Zugang. **Module hinzufügen**, ankreuzen, **Installieren**. Der Node wird dafür geräumt und neu gestartet, die Talos-Version bleibt. Installierte Module nimmt jedes Talos-Update mit. Entfernen kannst du Module hier nicht.
 
 ### Talos und Apps aktualisieren
 
@@ -561,7 +569,7 @@ Im selben Reiter **Updates**:
 | „Das Backup-Ziel antwortet nicht“ | Server und Pfad prüfen. Das NAS muss alle Nodes zulassen, nicht nur deinen Rechner. Bei NFS die Einschränkung für „root“ abschalten (no_root_squash) |
 | Backup-Ziel: Anmeldung schlägt fehl | Unter **Ziel ändern** alle Angaben neu eintragen. Aus Sicherheitsgründen zeigt die App gespeicherte Zugangsdaten nicht an |
 | Backup steht auf „Nicht möglich“ | Die Festplatte liegt nicht in Longhorn oder ist noch nicht fertig eingerichtet |
-| Laufwerk erscheint nicht | Unter **Einrichtung** muss die Talos-API bereit sein. iSCSI-Platten zeigt die App bewusst nicht |
+| Laufwerk erscheint nicht | Unter **Einstellungen** muss die Talos-API bereit sein. iSCSI-Platten zeigt die App bewusst nicht |
 
 **Fehler melden:** Lege auf GitHub ein [Issue](https://github.com/dhartmann1979/TalosVirtManager/issues) an und beschreibe, was du getan hast. Hilfreich ist der Text aus **Verlauf** und dieses Protokoll. Entferne vorher interne Adressen und Namen, denn Issues sind öffentlich.
 

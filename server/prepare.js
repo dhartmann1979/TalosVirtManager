@@ -31,7 +31,7 @@ export function missing({ docs, ext }, want, version) {
 /** Bauplan (Schematic) des Nodes um die fehlenden Erweiterungen ergänzen, alles Vorhandene bleibt. */
 export function schematic(ext, add) {
   const own = ext.find(e => e.spec.metadata.name === 'schematic'), others = ext.filter(e => !['schematic', 'modules.dep'].includes(e.spec.metadata.name));
-  if (!own?.spec.metadata.extraInfo && others.length) throw conflict('Dieser Node hat Erweiterungen, deren Bauplan unbekannt ist. Sie gingen beim Einspielen verloren. Ergänze iscsi-tools und util-linux-tools deshalb von Hand.');
+  if (!own?.spec.metadata.extraInfo && others.length) throw conflict('Dieser Node hat Erweiterungen, deren Bauplan unbekannt ist. Sie gingen beim Einspielen verloren. Ergänze Module deshalb von Hand.');
   const s = parse(own?.spec.metadata.extraInfo || '') || {}, c = s.customization ||= {}, x = c.systemExtensions ||= {};
   x.officialExtensions = [...new Set([...(x.officialExtensions || []), ...add.map(n => `siderolabs/${n}`)])].sort();
   return stringify(s);
@@ -45,6 +45,14 @@ function register(host, body) {
     req.on('timeout', () => req.destroy(new Error('Zeitüberschreitung'))); req.on('error', e => reject(new Error(`${host} ist nicht erreichbar: ${e.message}. Der Cluster braucht dafür Internetzugang.`))); req.end(body);
   });
 }
+/** Die Image Factory, von der der Node stammt. */
+async function factoryHost(n) {
+  const minor = Number(/^v1\.(\d+)/.exec(n.talos || '')?.[1] || 0);
+  const api = minor >= 14 ? (await talos.resources(n.ip, 'imagefactoryschematics.runtime.talos.dev').catch(() => []))[0]?.spec?.apiUrl : '';
+  try { const u = new URL(api); if (u.protocol === 'https:') return u.host; } catch { /* Standard */ }
+  return 'factory.talos.dev';
+}
+const offeredModules = (host, v) => fetch(`https://${host}/version/v${v}/extensions/official`, { signal: AbortSignal.timeout(20_000) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
 /** Installierte Systemerweiterungen, ohne die internen Einträge. */
 export const modules = ext => ext.map(e => e.spec.metadata.name).filter(n => !['schematic', 'modules.dep'].includes(n)).sort();
 /** Welche Erweiterungen aus dem Bauplan gibt es für die Zielversion nicht? */
@@ -54,11 +62,10 @@ export const lacking = (body, offered) => (parse(body).customization?.systemExte
 async function upgradeArgs(n, ext, add, target) {
   const now = /^v(\d+\.\d+\.\d+.*)$/.exec(n.talos || '')?.[1]; if (!now) throw conflict('Die Talos-Version des Nodes ist unbekannt.');
   const v = target || now, minor = Number(now.split('.')[1]), one = async t => (await talos.resources(n.ip, t))[0]?.spec || {};
-  const api = minor >= 14 ? (await one('imagefactoryschematics.runtime.talos.dev').catch(() => ({}))).apiUrl : '';
-  let host = 'factory.talos.dev'; try { const u = new URL(api); if (u.protocol === 'https:') host = u.host; } catch { /* Standard */ }
+  const host = await factoryHost(n);
   const body = schematic(ext, add);
   if (target) {
-    const offered = await fetch(`https://${host}/version/v${v}/extensions/official`, { signal: AbortSignal.timeout(20_000) }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    const offered = await offeredModules(host, v);
     if (!Array.isArray(offered)) throw conflict(`${host} nennt gerade keine Erweiterungen für ${v}. Es wurde nichts geändert.`);
     const gone = lacking(body, offered);
     if (gone.length) throw conflict(`Für ${v} fehlt: ${gone.join(', ')}. Es wurde nichts geändert.`);
@@ -70,22 +77,45 @@ async function upgradeArgs(n, ext, add, target) {
   return ['--image', `${host}/${platform}-installer${secure ? '-secureboot' : ''}/${id}:v${v}`];
 }
 
-/** Talos aktualisieren und dabei alle Systemerweiterungen mitnehmen, danach nachsehen, ob sie da sind. */
-export async function talosUpgrade(name, b) {
+async function findNode(name) {
   const n = (await state()).nodes.find(x => x.name === name);
   if (!n) throw Object.assign(new Error('Node nicht gefunden.'), { status: 404 });
+  return n;
+}
+/** Nach dem Neustart nachsehen, ob alle erwarteten Erweiterungen da sind. */
+const verifyModules = (n, expected) => async log => {
+  let now;
+  for (let i = 0; i < 12 && !now; i++) now = await talos.resources(n.ip, 'extensions').then(modules, () => new Promise(done => setTimeout(done, 5000)));
+  if (!now) return log('Die Erweiterungen ließen sich nicht nachprüfen.');
+  const gone = expected.filter(x => !now.includes(x));
+  if (gone.length) throw new Error(`Nach dem Neustart fehlen: ${gone.join(', ')}.`);
+  log(expected.length ? `Alle Erweiterungen sind da: ${expected.join(', ')}.` : 'Der Node hat keine Erweiterungen.');
+};
+/** Talos aktualisieren und dabei alle Systemerweiterungen mitnehmen. */
+export async function talosUpgrade(name, b) {
+  const n = await findNode(name);
   talos.checkStep(n.talos, b.version);
-  const ext = await talos.resources(n.ip, 'extensions'), before = modules(ext);
+  const ext = await talos.resources(n.ip, 'extensions');
   const args = await upgradeArgs(n, ext, [], b.version.replace(/^v/, ''));
-  const verify = async log => {
-    let now;
-    for (let i = 0; i < 12 && !now; i++) now = await talos.resources(n.ip, 'extensions').then(modules, () => new Promise(done => setTimeout(done, 5000)));
-    if (!now) return log('Die Erweiterungen ließen sich nicht nachprüfen.');
-    const gone = before.filter(x => !now.includes(x));
-    if (gone.length) throw new Error(`Nach dem Update fehlen: ${gone.join(', ')}.`);
-    log(before.length ? `Alle Erweiterungen sind da: ${before.join(', ')}.` : 'Der Node hat keine Erweiterungen.');
-  };
-  return power(name, 'upgrade', { args, verify, drain: b.drain, force: b.force === true, after: forget });
+  return power(name, 'upgrade', { args, verify: verifyModules(n, modules(ext)), drain: b.drain, force: b.force === true, after: forget });
+}
+/** Installierte und für die laufende Version angebotene Module eines Nodes. */
+export async function moduleOverview(name) {
+  const n = await findNode(name), v = /^v(.+)$/.exec(n.talos || '')?.[1];
+  const installed = modules(await talos.resources(n.ip, 'extensions'));
+  const offered = v && await offeredModules(await factoryHost(n), v);
+  if (!Array.isArray(offered)) throw conflict('Die Liste der Module ist gerade nicht abrufbar. Braucht der Cluster einen Proxy?');
+  return { version: n.talos, installed, available: offered.map(o => ({ name: String(o.name).replace('siderolabs/', ''), text: String(o.description || '').trim().split('\n')[0].slice(0, 160) })) };
+}
+/** Gewählte Module einspielen: gleiche Talos-Version, vorhandene Module bleiben. */
+export async function addModules(name, b) {
+  const add = Array.isArray(b.modules) ? [...new Set(b.modules)] : [];
+  if (!add.length || add.some(x => typeof x !== 'string' || !/^[a-z0-9][a-z0-9-]{0,80}$/.test(x))) throw Object.assign(new Error('Wähle mindestens ein Modul.'), { status: 400 });
+  const n = await findNode(name), v = /^v(.+)$/.exec(n.talos || '')?.[1];
+  if (!v) throw conflict('Die Talos-Version des Nodes ist unbekannt.');
+  const ext = await talos.resources(n.ip, 'extensions');
+  const args = await upgradeArgs(n, ext, add, v);
+  return power(name, 'upgrade', { args, title: 'Module einspielen', verify: verifyModules(n, [...modules(ext), ...add]), after: forget });
 }
 
 async function wanted() {

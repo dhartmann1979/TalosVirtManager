@@ -1,5 +1,6 @@
 import { api, demo } from './api.js';
 import { osBadge, hasBadge, h, $, put, icon, status, bytes, num, ago, moment, label, toast, confirm, form, showText } from './ui.js';
+import * as G from './graphs.js';
 import { openUrl, hasWeb, shares } from './openurl.js';
 import * as F from './forms.js';
 import * as C from './console.js';
@@ -95,7 +96,7 @@ function bay(n, d) {
     ${['free', 'data'].includes(d.state) ? h`<button class="btn main" data-act="addDisk" data-id="${id}" ${running ? h`disabled` : ''}>Einbinden</button>` : d.state === 'stale' ? h`<button class="btn" data-act="rebootFor" data-id="${id}">Node neu starten</button>` : ['used', 'failed', 'missing'].includes(d.state) ? h`<button class="btn" data-act="removeDisk" data-id="${id}" ${running ? h`disabled` : ''}>Entfernen</button>` : ''}</article>`;
 }
 function drivesView() {
-  if (!S.setup.talosReady) return h`<p class="note">Um Laufwerke zu verwalten, braucht die Oberfläche Zugriff auf die Talos-API. <a href="#einrichtung">Zur Einrichtung</a></p>`;
+  if (!S.setup.talosReady) return h`<p class="note">Um Laufwerke zu verwalten, braucht die Oberfläche Zugriff auf die Talos-API. <a href="#einstellungen">Zu den Einstellungen</a></p>`;
   if (!D) return h`<div class="stage"><p class="soft">Laufwerke werden gelesen …</p></div>`;
   if (D.failed) return h`<p class="note bad">Die Laufwerke lassen sich gerade nicht lesen: ${D.failed}</p>`;
   const all = drives().filter(({ d }) => d.state !== 'missing'), fresh = all.filter(({ d }) => ['free', 'data'].includes(d.state)).length, pool = D.nodes.reduce((a, n) => ({ max: a.max + (n.pool?.max || 0), free: a.free + (n.pool?.free || 0) }), { max: 0, free: 0 });
@@ -137,11 +138,13 @@ const VIEWS = {
       const jobs = recentJobs();
       const sum = k => S.nodes.reduce((a, n) => ({ used: a.used + n[k].used, total: a.total + n[k].total }), { used: 0, total: 0 }), cpu = sum('cpu'), mem = sum('mem'), healthy = apps.filter(a => appStatus(a)[0] !== 'bad').length;
       const word = S.nodes.some(n => n.measured) ? 'genutzt' : 'reserviert';
-      return h`${U?.latest && !U.installing && h`<p class="note">Version ${U.latest} ist verfügbar. <a href="#einrichtung" data-act="setupTab" data-id="updates">Zum Aktualisieren</a></p>`}${setupOpen() > 0 && h`<p class="note">Bei der Einrichtung fehlt noch etwas. <a href="#einrichtung">Einrichtung öffnen</a></p>`}
+      return h`${U?.latest && !U.installing && h`<p class="note">Version ${U.latest} ist verfügbar. <a href="#einstellungen" data-act="setupTab" data-id="updates">Zum Aktualisieren</a></p>`}${setupOpen() > 0 && h`<p class="note">In den Einstellungen fehlt noch etwas. <a href="#einstellungen">Einstellungen öffnen</a></p>`}
       ${freshDrives().map(({ n, d }) => h`<div class="note new">${chip('drive')}<div><b>Neues Laufwerk in ${n.name}</b><br>${label(d.size)} ${d.kind}${d.model && `, ${d.model}`}</div><a class="btn" href="#speicher">Einbinden</a><button class="btn icon" data-act="hideDrive" data-id="${driveKey(n, d)}" aria-label="Hinweis ausblenden">${icon('x')}</button></div>`)}
       <div class="summary"><h2 class="big ${bad.length ? 'attn' : 'fine'}">${bad.length === 0 ? 'Im Cluster läuft alles rund' : bad.length === 1 ? 'Eine Sache braucht dich' : `${bad.length} Dinge brauchen dich`}</h2>
       <div class="gauges">${gauge(pct(cpu), `${Math.round(pct(cpu))} %`, `CPU ${word}`)}${gauge(pct(mem), `${Math.round(pct(mem))} %`, `Speicher ${word}`)}${gauge(S.vms.length ? run / S.vms.length * 100 : 0, `${run} von ${S.vms.length}`, 'VMs laufen', 'var(--mint)')}${gauge(apps.length ? healthy / apps.length * 100 : 0, `${healthy} von ${apps.length}`, 'Apps in Ordnung', 'var(--mint)')}</div></div>
       ${jobs.length > 0 && jobList(jobs)}
+      ${S.nodes.some(n => n.measured) && h`<section class="live-graphs"><div class="gh"><h2>Auslastung live</h2>${S.nodes.length > 1 && h`<div class="seg" role="group" aria-label="Node wählen">${[['', 'Alle'], ...S.nodes.map(n => [n.name, n.name])].map(([k, t]) => h`<button data-act="graphNode" data-id="${k}" aria-pressed="${G.picked() === k}">${t}</button>`)}</div>`}</div>
+        <div class="two">${[['cpu', 'CPU'], ['mem', 'Arbeitsspeicher']].map(([k, t]) => h`<figure class="graph ${k}"><figcaption><b>${t}</b><output></output></figcaption><canvas data-g="${k}" data-label="${t}" role="img"></canvas></figure>`)}</div></section>`}
       <div class="two"><section><h2>${bad.length ? 'Braucht Aufmerksamkeit' : 'Alles in Ordnung'}</h2>${bad.length ? h`<ul class="list">${bad.map(([s, t, m, o]) => h`<li><div><b>${t}</b><br>${status(s)}${m && h`<br><span class="soft small">${m}</span>`}</div>${o && o[0] !== '#' ? h`<button class="btn" data-open="${o}">Ansehen</button>` : h`<a class="btn" href="${o || '#speicher'}">Ansehen</a>`}</li>`)}</ul>` : h`<p class="soft">Keine VM, App oder Node meldet ein Problem.</p>`}</section>
       <section><h2>Letzte Warnungen</h2>${S.events.length ? h`<ul class="list">${S.events.slice(0, 5).map(e => h`<li><div><b>${e.name}</b> <span class="soft small">${ago(e.at)}</span><br><span class="small">${e.message}</span></div></li>`)}</ul>` : h`<p class="soft">Keine Warnungen in der letzten Stunde.</p>`}</section></div>
       <section class="cluster"><h2>Nodes und Belegung</h2>
@@ -158,7 +161,7 @@ const VIEWS = {
   vms: {
     title: 'Virtuelle Maschinen', nav: 'VMs', icon: 'vm', count: () => S.vms.length, tools: () => S.setup.kubevirt && h`<div class="seg" role="group" aria-label="Darstellung"><button data-act="tiles" aria-pressed="${grid}">Kacheln</button><button data-act="rows" aria-pressed="${!grid}">Liste</button></div>${btn('newVm', 'Neue VM', { ic: 'plus', cls: 'main' })}`,
     render() {
-      if (!S.setup.kubevirt) return empty('KubeVirt ist noch nicht installiert', 'Es wird gebraucht, um VMs auf Talos zu betreiben.', h`<a class="btn main" href="#einrichtung">Zur Einrichtung</a>`);
+      if (!S.setup.kubevirt) return empty('KubeVirt ist noch nicht installiert', 'Es wird gebraucht, um VMs auf Talos zu betreiben.', h`<a class="btn main" href="#einstellungen">Zu den Einstellungen</a>`);
       if (!S.vms.length) return empty('Noch keine VM', 'Lege eine Linux-VM in wenigen Schritten an oder installiere ein System von einer ISO-Datei.', btn('newVm', 'Erste VM anlegen', { cls: 'main' }));
       const list = S.vms.filter(v => match(v.name, v.ns, v.os, v.node, v.ip, vmStatus(v)[1]));
       if (list.length && grid) return h`<div class="tiles">${list.map(v => {
@@ -202,7 +205,7 @@ const VIEWS = {
       const jobs = recentJobs().filter(j => /^Platte/.test(j.title));
       return h`${drivesView()}${jobs.length > 0 && jobList(jobs)}
       <h2>Volumes</h2>${all.length === 0 ? empty('Noch kein Volume', 'Volumes entstehen automatisch mit jeder VM oder App, die Speicher braucht. Du kannst sie auch einzeln anlegen.', btn('newVolume', 'Volume anlegen', { cls: 'main' })) : list.length ? cells(['Name', 'Status', 'Größe', 'Verwendet von', 'Speicherklasse'], sorted(list, VOLS).map(v => h`<tr data-open="${open('volume', v)}"><td><div class="nm">${chip('disk')}<div>${link('volume', v)}<br><span class="soft small">${v.ns}</span></div></div></td>${td('Status', status(volStatus(v)))}${td('Größe', bytes(v.size))}${td('Verwendet von', v.usedBy.join(', ') || h`<span class="soft">Niemandem</span>`)}${td('Klasse', v.class || '–')}</tr>`), VOLS) : nothing()}
-      <section><h2>Speicherklassen</h2>${S.classes.length ? h`<ul class="list">${S.classes.map(c => h`<li><div><b>${c.name}</b>${c.default && ' (Standard)'}<br><span class="soft small">${c.provisioner}, ${c.expandable ? 'Volumes lassen sich vergrößern' : 'feste Größe'}</span></div></li>`)}</ul>` : h`<p class="note bad">Keine Speicherklasse vorhanden. <a href="#einrichtung">Zur Einrichtung</a></p>`}</section>`;
+      <section><h2>Speicherklassen</h2>${S.classes.length ? h`<ul class="list">${S.classes.map(c => h`<li><div><b>${c.name}</b>${c.default && ' (Standard)'}<br><span class="soft small">${c.provisioner}, ${c.expandable ? 'Volumes lassen sich vergrößern' : 'feste Größe'}</span></div></li>`)}</ul>` : h`<p class="note bad">Keine Speicherklasse vorhanden. <a href="#einstellungen">Zu den Einstellungen</a></p>`}</section>`;
     },
   },
   backup: {
@@ -210,7 +213,7 @@ const VIEWS = {
     render() {
       if (!B) return h`<div class="stage"><p class="soft">Backups werden gelesen …</p></div>`;
       if (B.failed) return h`<p class="note bad">Die Backups lassen sich gerade nicht lesen: ${B.failed}</p>`;
-      if (!B.longhorn) return empty('Backups brauchen Longhorn', 'Longhorn überträgt die Festplatten auf dein NAS oder in den S3-Speicher. Der Installer richtet es ein, wenn es noch keinen Speicher im Cluster gibt.', h`<a class="btn main" href="#einrichtung">Zur Einrichtung</a>`);
+      if (!B.longhorn) return empty('Backups brauchen Longhorn', 'Longhorn überträgt die Festplatten auf dein NAS oder in den S3-Speicher. Der Installer richtet es ein, wenn es noch keinen Speicher im Cluster gibt.', h`<a class="btn main" href="#einstellungen">Zu den Einstellungen</a>`);
       const t = B.target; if (!t.url) return empty('Noch kein Ziel für Backups', 'Sichere VMs und Volumes auf ein NAS in deinem Netz oder in einen S3-Speicher. Nach einem Ausfall stellst du sie von dort wieder her, auch auf einem neuen Cluster.', btn('bkTarget', 'Ziel einrichten', { cls: 'main' }));
       const can = B.items.filter(i => i.exists && !i.reason), ok = can.filter(good).length, open2 = can.length - ok, list = B.items.filter(i => match(i.name, i.ns, bkStatus(i)[1])).sort((a, b) => b.exists - a.exists || (a.kind > b.kind) - (a.kind < b.kind) || a.name.localeCompare(b.name)), jobs = recentJobs().filter(j => /^(Backup|Wiederherstellung)$/.test(j.title));
       return h`<div class="stage bk"><div class="top"><h2 class="big">${!t.ready ? t.synced || t.error ? 'Das Backup-Ziel antwortet nicht' : 'Das Backup-Ziel wird geprüft' : !can.length ? 'Noch nichts zu sichern' : open2 === 0 ? 'Alles ist gesichert' : open2 === 1 ? 'Eins ist noch ohne Backup' : `${open2} sind noch ohne Backup`}</h2>
@@ -233,10 +236,10 @@ const VIEWS = {
       <section><h2>Webadressen</h2>${ing.length ? cells(['Adresse', 'Führt zu', 'HTTPS', ''], ing.map(i => h`<tr><td>${i.rules.map(r => h`<div><a href="${i.tls ? 'https' : 'http'}://${r.host}${r.path}" target="_blank" rel="noopener">${r.host}${r.path === '/' ? '' : r.path}</a></div>`)}<span class="soft small">${i.ns}</span></td>${td('Führt zu', i.rules.map(r => h`<div>${r.service}, Port ${r.port}</div>`))}${td('HTTPS', i.tls ? 'Ja' : 'Nein')}<td class="acts"><button class="btn" data-act="delIngress" data-id="${open('ingress', i)}">Löschen</button></td></tr>`)) : h`<p class="soft">Noch keine Webadresse. Damit wird eine App unter einem Namen wie wiki.example.com erreichbar.</p>`}</section>`;
     },
   },
-  einrichtung: {
-    title: 'Einrichtung', icon: 'setup', nosearch: true, count: () => setupOpen() || '',
-    tools: () => h`<div class="seg" role="group" aria-label="Bereich">${[['pruefen', 'Prüfen'], ['updates', 'Updates'], ['konto', 'Konto']].map(([k, t]) => h`<button data-act="setupTab" data-id="${k}" aria-pressed="${setupTab === k}">${t}</button>`)}</div>`,
-    render: () => setupTab === 'updates' ? updatesView() : setupTab === 'konto' ? h`<section><h2>Konto</h2><div class="row">${btn('password', 'Passwort ändern')}</div></section><p class="soft small">Kubernetes ${S.version}</p>` : checksView(),
+  einstellungen: {
+    title: 'Einstellungen', icon: 'setup', nosearch: true, count: () => setupOpen() || '',
+    tools: () => h`<div class="seg" role="group" aria-label="Bereich">${[['pruefen', 'Prüfen'], ['module', 'Module'], ['updates', 'Updates'], ['konto', 'Konto']].map(([k, t]) => h`<button data-act="setupTab" data-id="${k}" aria-pressed="${setupTab === k}">${t}</button>`)}</div>`,
+    render: () => setupTab === 'updates' ? updatesView() : setupTab === 'module' ? modulesView() : setupTab === 'konto' ? h`<section><h2>Konto</h2><div class="row">${btn('password', 'Passwort ändern')}</div></section><p class="soft small">Kubernetes ${S.version}</p>` : checksView(),
   },
 };
 const copyCmd = cmd => h`<div class="cmd"><pre class="out">${cmd}</pre><button class="btn" data-copy="${cmd}">Kopieren</button></div>`;
@@ -255,6 +258,13 @@ function updatesView() {
     <section class="update"><h2>Apps</h2>${!A ? h`<p class="soft">Apps werden geprüft …</p>` : A.failed ? h`<p class="note bad">${A.failed}</p>` : !A.apps.length ? h`<p class="soft">Noch keine App.</p>` : h`<p>${newer.length ? `${newer.length === 1 ? 'Eine App hat' : `${newer.length} Apps haben`} eine neuere Version. Sichere vorher die Daten, vor allem bei Datenbanken.` : 'Keine neuere Version gefunden.'}</p><ul class="list">${A.apps.map(a => h`<li><div><b>${a.name}</b><br><span class="soft small">${a.containers.map(c => c.image).join(', ')}</span></div>${a.state === 'newer' ? h`<button class="btn main" data-act="appUp" data-id="${a.kind}/${a.ns}/${a.name}">Aktualisieren</button>` : status(a.state === 'current' ? ['ok', 'Aktuell'] : ['off', 'Nicht prüfbar'])}</li>`)}</ul>`}<div class="row">${btn('appCheck', 'Nach App-Updates suchen')}</div></section>`;
 }
 let setupTab = 'pruefen', T = null, A = null, N = null, vBusy = {};
+/** Optionale Talos-Module je Node. Was hier installiert ist, nimmt jedes Talos-Update mit. */
+function modulesView() {
+  if (!S.setup.talosReady) return h`<p class="note">Dafür braucht die Oberfläche Zugriff auf die Talos-API, siehe „Prüfen“.</p>`;
+  if (!T) loadVersions();
+  const busy = S.jobs.some(j => j.status === 'running');
+  return h`<section class="update"><h2>Talos-Module</h2><p>Zusätzliche Treiber und Dienste für deine Nodes. Installierte Module nimmt jedes Talos-Update mit.</p><ul class="list">${S.nodes.map(n => h`<li><div><b>${n.name}</b><br><span class="soft small">${T?.nodes?.find(x => x.name === n.name)?.modules?.join(', ') || (T ? 'Keine Module' : 'Module werden gelesen …')}</span></div><button class="btn" data-act="modules" data-id="${n.name}" ${busy ? h`disabled` : ''}>Module hinzufügen</button></li>`)}</ul></section>`;
+}
 /** Antworten aus dem Internet erst holen, wenn man sie sieht. */
 async function fetchInto(key, path, set) {
   if (vBusy[key]) return; vBusy[key] = true;
@@ -338,7 +348,7 @@ const DETAIL = {
     const t = S.setup.talosReady, busy = nodeStatus(n)[0] === 'busy', o = { off: !t || busy };
     return [nodeStatus(n), h`${facts([['Aufgabe', n.controlPlane ? 'Steuerung' : 'Arbeit'], ['Adresse', n.ip], ['Talos', n.talos || n.os], ['Kubernetes', n.kubelet], ['Kernel', n.kernel], ['Hardware-Virtualisierung', n.kvm ? 'Verfügbar' : 'Nicht verfügbar'], [n.measured ? 'CPU genutzt' : 'CPU reserviert', meter(n.cpu, `${num(n.cpu.used)} von ${num(n.cpu.total)} Kernen`)], [n.measured ? 'Speicher genutzt' : 'Speicher reserviert', meter(n.mem, `${bytes(n.mem.used)} von ${bytes(n.mem.total)}`)]])}
       <section><h2>Wartung</h2><div class="row">${n.cordoned ? btn('uncordon', 'Freigeben', { cls: 'main', off: busy }) : btn('cordon', 'Sperren', { off: busy, title: 'Keine neuen Aufgaben annehmen' })}${btn('drain', 'Räumen', { off: busy || S.nodes.length < 2, title: 'Alle Aufgaben auf andere Nodes verschieben' })}${btn('reboot', 'Neu starten', { ...o, ic: 'again' })}${btn('upgrade', 'Talos aktualisieren', o)}${btn('shutdown', 'Herunterfahren', { ...o, cls: 'bad', ic: 'stop' })}</div></section>
-      ${t ? h`<section><h2>Talos</h2><div class="row">${btn('services', 'Dienste')}${btn('dmesg', 'Systemprotokoll')}${btn('config', 'Konfiguration ansehen')}${btn('patch', 'Konfiguration ändern')}</div></section>` : h`<p class="note">Neustart, Upgrade und Konfiguration brauchen Zugriff auf die Talos-API. <a href="#einrichtung">Zur Einrichtung</a></p>`}
+      ${t ? h`<section><h2>Talos</h2><div class="row">${btn('services', 'Dienste')}${btn('dmesg', 'Systemprotokoll')}${btn('config', 'Konfiguration ansehen')}${btn('patch', 'Konfiguration ändern')}</div></section>` : h`<p class="note">Neustart, Upgrade und Konfiguration brauchen Zugriff auf die Talos-API. <a href="#einstellungen">Zu den Einstellungen</a></p>`}
       <section><h2>Läuft hier</h2>${n.blocks.some(b => b.type !== 'system') ? h`<ul class="list">${n.blocks.filter(b => b.type !== 'system').map(b => h`<li><div><b>${b.name}</b><br><span class="soft small">${b.type === 'vm' ? 'VM' : 'App'}, ${bytes(b.mem)} reserviert</span></div><button class="btn" data-find="${b.type}|${b.ns}|${b.name}">Ansehen</button></li>`)}</ul>` : h`<p class="soft">Nur Systemdienste.</p>`}</section>`];
   },
   volume: v => [volStatus(v), h`${facts([['Größe', bytes(v.size)], ['Verwendet von', v.usedBy.join(', ') || 'Niemandem'], ['Speicherklasse', v.class], ['Zugriff', v.shared ? 'Von mehreren Nodes gleichzeitig' : 'Von einem Node'], ['Angelegt', ago(v.created)]])}
@@ -380,7 +390,7 @@ function drawTop() {
 }
 function drawBar() {
   const n = problems().length, job = S.jobs.find(j => j.status === 'running'), ready = S.nodes.filter(x => x.ready).length;
-  put($('barinfo'), h`<a href="#uebersicht" class="status ${n ? 'warn' : 'ok'}">${n ? `${n} ${n === 1 ? 'Meldung' : 'Meldungen'}` : 'Alles läuft'}</a><span>${ready}/${S.nodes.length} Nodes</span><span>${S.vms.filter(v => v.status === 'Running').length}/${S.vms.length} VMs</span>${job && h`<span class="status busy">${job.title}: ${job.node}</span>`}<span class="long">${demo ? 'Demo mit Beispieldaten' : `Kubernetes ${S.version}`}</span>${U?.current && h`<a class="long" href="#einrichtung">Version ${U.current}${U.latest ? `, ${U.latest} verfügbar` : ''}</a>`}`);
+  put($('barinfo'), h`<a href="#uebersicht" class="status ${n ? 'warn' : 'ok'}">${n ? `${n} ${n === 1 ? 'Meldung' : 'Meldungen'}` : 'Alles läuft'}</a><span>${ready}/${S.nodes.length} Nodes</span><span>${S.vms.filter(v => v.status === 'Running').length}/${S.vms.length} VMs</span>${job && h`<span class="status busy">${job.title}: ${job.node}</span>`}<span class="long">${demo ? 'Demo mit Beispieldaten' : `Kubernetes ${S.version}`}</span>${U?.current && h`<a class="long" href="#einstellungen">Version ${U.current}${U.latest ? `, ${U.latest} verfügbar` : ''}</a>`}`);
 }
 function drawHits() {
   const q = $('find').value.trim().toLowerCase(), box = $('hits'); box.hidden = !q || !S; if (box.hidden) return;
@@ -396,7 +406,7 @@ document.addEventListener('click', e => { const more = document.querySelector('#
 document.addEventListener('click', e => { if (!e.target.closest('#finder') || e.target.closest('#hits button')) $('hits').hidden = true; for (const d of document.querySelectorAll('#icons details[open]')) if (!d.contains(e.target) || e.target.closest('.menu>div button')) d.open = false; });
 
 const MAIN = ['uebersicht', 'vms', 'apps', 'nodes'];
-const GROUPS = { vms: 'Betrieb', nodes: 'Infrastruktur', einrichtung: 'System' };
+const GROUPS = { vms: 'Betrieb', nodes: 'Infrastruktur', einstellungen: 'System' };
 function draw() {
   if (!S) return;
   const id = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'uebersicht', v = VIEWS[id];
@@ -416,7 +426,7 @@ async function load() {
     if (waiting) return e.status === 401 ? location.reload() : waitUpdate();
     if (e.status === 401) return login();
     // Startet beim Talos-Update der Node neu, auf dem diese Oberfläche läuft: warten statt Fehler melden.
-    const job = (!e.status || e.status >= 500) && S?.jobs.find(j => j.status === 'running' && ['Talos-Upgrade', 'Erweiterungen einspielen'].includes(j.title));
+    const job = (!e.status || e.status >= 500) && S?.jobs.find(j => j.status === 'running' && ['Talos-Upgrade', 'Erweiterungen einspielen', 'Module einspielen'].includes(j.title));
     if (job && !solo) return waitUpdate('', job.node);
     offline = e.message; if (solo) { if (S) C.sync(); return; } if (!S) { $('shell').hidden = false; put($('main'), h`<p class="note bad">${e.message}</p>`); return; }
   }
@@ -425,7 +435,7 @@ async function load() {
   if (S.updating) waitUpdate(S.updating); else if (waiting) waitUpdate();
   if (solo) { document.title = `${solo[2]} – Konsole`; if (!soloOpen) { soloOpen = true; C.openConsole({ ns: solo[1], name: solo[2] }, solo[3], true); } return C.sync(); }
   // Sobald eine Aktion beginnt oder endet, sofort neu lesen.
-  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); loadBackup(key !== dKey || location.hash === '#backup'); dKey = key; loadPrepare(); loadUpdate(); draw();
+  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); loadBackup(key !== dKey || location.hash === '#backup'); if (key !== dKey) T = null; dKey = key; loadPrepare(); loadUpdate(); draw();
 }
 async function loadUpdate() {
   if (Date.now() - uAt < 3600_000) return;
@@ -447,7 +457,7 @@ const updateView = () => {
     <label class="check"><input type="checkbox" id="autoup" ${U.auto ? h`checked` : ''}><span>Automatisch aktualisieren<small>Neue Versionen aus GitHub werden ohne Rückfrage eingespielt, sobald keine Arbeit läuft.</small></span></label>`;
 };
 async function loadPrepare() {
-  if (!S?.setup.talosReady || Date.now() - rAt < (R?.rollout?.state === 'running' || location.hash === '#einrichtung' ? 8000 : 60_000)) return;
+  if (!S?.setup.talosReady || Date.now() - rAt < (R?.rollout?.state === 'running' || location.hash === '#einstellungen' ? 8000 : 60_000)) return;
   rAt = Date.now(); try { R = await api('GET', '/prepare'); draw(); } catch { /* nächster Versuch folgt */ }
 }
 async function loadBackup(force) {
@@ -527,10 +537,12 @@ const ACT = {
   bkTarget: () => F.backupTarget(B.target), bkPlan: () => F.backupPlan(B), bkSync: () => act('POST', '/backup/sync', {}, 'Ziel wird neu eingelesen'),
   update: () => confirm(`Auf Version ${U.latest} aktualisieren?`, 'Die Oberfläche ist etwa eine Minute nicht erreichbar. VMs und Apps laufen weiter.', 'Aktualisieren', async () => { const { version } = await api('POST', '/update', {}); uAt = 0; waitUpdate(version); await load(); }),
   legal: () => F.legal(),
+  graphNode: (o, id) => { G.pick(id || ''); draw(); },
   setupTab: (o, id) => { setupTab = id; draw(); },
   recheck: () => { N = null; draw(); },
   talosCheck: () => { T = null; loadVersions('talos'); draw(); },
   appCheck: () => { A = null; loadVersions(true); draw(); },
+  modules: (o, id) => F.addModules(S.nodes.find(n => n.name === id)),
   talosUp: (o, id) => { const [name, target] = id.split('/'); F.upgradeNode(S.nodes.find(n => n.name === name), target); },
   appUp: (o, id) => confirm(`${id.split('/')[2]} aktualisieren?`, 'Die App wird mit dem neuesten Image neu gestartet. Manche ändern dabei ihre Daten, zurück geht es dann nur mit einem Backup.', 'Aktualisieren', async () => { await act('POST', `/apps/${id}/upgrade`, {}, 'Neue Version wird ausgerollt'); A = null; }),
   checkUpdate: async () => { U = await api('GET', '/update?neu=1'); uAt = Date.now(); draw(); },

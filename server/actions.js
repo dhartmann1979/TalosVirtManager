@@ -1,7 +1,7 @@
 // Alle schreibenden Aktionen und Detailabfragen der Oberfläche.
 import { stringify } from 'yaml';
 import { get, post, put, merge, del, kube, url, virtSub, KubeError, ownNamespace } from './k8s.js';
-import { state } from './state.js';
+import { state, history } from './state.js';
 import * as m from './manifests.js';
 import * as talos from './talos.js';
 import * as jobs from './jobs.js';
@@ -21,7 +21,7 @@ const kindOf = (k, allowed) => { if (!allowed.includes(k)) throw new InputError(
 const strategic = (path, body) => kube('PATCH', path, body, { type: 'application/strategic-merge-patch+json' });
 
 async function ensureClip(ns) {
-  if (!(await state()).setup.sidecar) throw new KubeError(409, 'Der Abgleich der Zwischenablage ist im Cluster noch nicht freigeschaltet. Die Anleitung steht unter „Einrichtung“.');
+  if (!(await state()).setup.sidecar) throw new KubeError(409, 'Der Abgleich der Zwischenablage ist im Cluster noch nicht freigeschaltet. Die Anleitung steht unter „Einstellungen“.');
   const c = m.clipConfig(ns);
   await post(url('configmap', ns), c).catch(e => { if (e.status !== 409) throw e; return merge(url('configmap', ns, m.CLIP), { data: c.data }); });
 }
@@ -52,6 +52,7 @@ export const routes = {
   },
   'GET /apps/updates': async (p, b, q) => ({ apps: await versions.appUpdates((await state()).apps, q.get('neu') === '1') }),
   'GET /internet': () => versions.internet(),
+  'GET /history': async (p, b, q) => { await state(); return { now: Date.now(), samples: history(Number(q.get('since')) || 0) }; },
   'GET /prepare': () => prepare.overview(),
   'POST /prepare': () => prepare.begin(),
   'DELETE /prepare': () => prepare.stop(),
@@ -168,10 +169,12 @@ export const routes = {
       case 'upgrade': if (!b.image) return prepare.talosUpgrade(p.name, b);
       // falls through
       case 'reboot': case 'shutdown': return jobs.powerFrom(p.name, p.action, b);
+      case 'modules': return prepare.addModules(p.name, b);
       case 'patch': return { text: await talos.patch(await nodeIp(p.name), b.patch, b.dryRun !== false) };
     }
     throw new KubeError(404, 'Unbekannte Aktion.');
   },
+  'GET /nodes/:name/modules': p => prepare.moduleOverview(p.name),
   'GET /nodes/:name/services': async p => talos.services(await nodeIp(p.name)),
   'GET /nodes/:name/dmesg': async p => ({ text: await talos.dmesg(await nodeIp(p.name)) }),
   'GET /nodes/:name/config': async p => ({ text: await talos.config(await nodeIp(p.name)) }),

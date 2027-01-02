@@ -11,7 +11,7 @@ export async function act(method, path, body, done) { const r = await api(method
 const spaces = value => h`${field('Bereich', 'ns', { value, list: 'spaces', autocomplete: 'off' }, 'Ordnet zusammen, was zusammengehört (Namespace). Neue Namen werden angelegt.')}<datalist id="spaces">${S().namespaces.map(n => h`<option value="${n}">`)}</datalist>`;
 const classes = vm => field('Speicherklasse', 'storageClass', { value: '', options: [['', `Standard${(c => c ? ` (${c.name})` : '')((vm && S().classes.find(c => c.forVms)) || S().classes.find(c => c.default))}`], ...S().classes.map(c => [c.name, c.name])] });
 const shared = (hint, on = false) => check('Auf mehreren Nodes gleichzeitig nutzbar', 'shared', on, hint);
-const noStorage = () => S().setup.storage ? '' : h`<p class="note bad">Es gibt noch keine Speicherklasse im Cluster. Ohne sie bleibt der Speicher auf „Wartet“. Mehr dazu unter „Einrichtung“.</p>`;
+const noStorage = () => S().setup.storage ? '' : h`<p class="note bad">Es gibt noch keine Speicherklasse im Cluster. Ohne sie bleibt der Speicher auf „Wartet“. Mehr dazu unter „Einstellungen“.</p>`;
 const nameField = (ph, value = '') => field('Name', 'name', { placeholder: ph, value, autocomplete: 'off', autofocus: true, maxlength: 50 }, 'Kleinbuchstaben, Ziffern und Bindestriche');
 
 const SIZES = { klein: [1, 2], mittel: [2, 4], gross: [4, 8], eigen: null };
@@ -71,7 +71,7 @@ export const clipboardVm = v => form(v.clipboard ? {
   title: `Zwischenablage für ${v.name} einrichten`, submit: 'Einrichten',
   body: h`<p>Text, den du kopierst, lässt sich danach in der VM einfügen und umgekehrt. Das ist für VMs mit grafischer Oberfläche gedacht.</p><ul class="list"><li><div><b>Neustart nötig</b><br><span class="soft">Die VM bekommt den Abgleich beim nächsten Start über „Neu starten“ oder „Einschalten“. Ein Neustart aus der VM heraus reicht nicht.</span></div></li><li><div><b>Programm in der VM</b><br><span class="soft">In der VM muss „spice-vdagent“ laufen. Die Anleitung findest du in der Konsole unter „Zwischenablage“.</span></div></li><li><div><b>Umzug im laufenden Betrieb</b><br><span class="soft">Klappt nur, wenn dein KubeVirt QEMU 10.1 oder neuer mitbringt.</span></div></li></ul>`,
   onSubmit: () => act('POST', `/vms/${v.ns}/${v.name}/clipboard`, { on: true }, 'Eingerichtet, aktiv nach dem Neustart'),
-} : { title: 'Zwischenablage', body: h`<p>Der Abgleich ist im Cluster noch nicht freigeschaltet. Unter „Einrichtung“ steht, wie das geht.</p>` });
+} : { title: 'Zwischenablage', body: h`<p>Der Abgleich ist im Cluster noch nicht freigeschaltet. Unter „Einstellungen“ steht, wie das geht.</p>` });
 export const snapshotVm = v => form({
   title: `Snapshot von ${v.name}`, submit: 'Snapshot anlegen',
   body: h`${!S().setup.snapshotClass && h`<p class="note bad">Im Cluster ist keine Snapshot-Klasse eingerichtet. Der Speicheranbieter muss Snapshots unterstützen, sonst schlägt das hier fehl.</p>`}${field('Name', 'snapshot', { value: `${v.name.slice(0, 40)}-${new Date().toLocaleString('sv').replace(/\D/g, '').slice(0, 12)}`, autofocus: true })}${v.status !== 'Stopped' && !v.agent && h`<p class="note">In der VM läuft kein Gast-Agent. Der Snapshot entspricht dann dem Zustand nach einem Stromausfall. Für einen sauberen Stand die VM vorher ausschalten.</p>`}`,
@@ -145,6 +145,21 @@ export const upgradeNode = (n, target) => form({
     <p class="soft small">Alle Systemerweiterungen des Nodes werden mitgenommen. Fehlt eine für die neue Version, startet das Update nicht.</p>`,
   onSubmit: b => act('POST', `/nodes/${n.name}/upgrade`, b, 'Upgrade gestartet'),
 });
+export async function addModules(n) {
+  const m = await api('GET', `/nodes/${n.name}/modules`), free = m.available.filter(x => !m.installed.includes(x.name));
+  form({
+    title: `Module für ${n.name}`, submit: 'Installieren', wide: true,
+    body: h`<p>Installiert: ${m.installed.join(', ') || 'keine'}. Zum Einspielen wird der Node geräumt und neu gestartet. Die Talos-Version bleibt ${m.version}.</p>
+      ${field('Suchen', 'q', { type: 'search', autocomplete: 'off', autofocus: true })}
+      <div class="modlist">${free.map(x => h`<label class="check"><input type="checkbox" value="${x.name}" data-mod><span>${x.name}${x.text && h`<small>${x.text}</small>`}</span></label>`)}</div>`,
+    onOpen: f => { f.querySelector('#f-q').oninput = e => { const q = e.target.value.trim().toLowerCase(); for (const l of f.querySelectorAll('.modlist label')) l.hidden = !l.textContent.toLowerCase().includes(q); }; },
+    onSubmit: (v, f) => {
+      const add = [...f.querySelectorAll('[data-mod]:checked')].map(x => x.value);
+      if (!add.length) throw new Error('Wähle mindestens ein Modul.');
+      return act('POST', `/nodes/${n.name}/modules`, { modules: add }, 'Module werden eingespielt');
+    },
+  });
+}
 export const patchNode = n => form({
   title: `Konfiguration von ${n.name} ändern`, submit: 'Änderung prüfen', wide: true,
   body: h`<p>Gib nur die Felder an, die sich ändern sollen. Zuerst wird geprüft, übernommen wird erst nach deiner Bestätigung.</p>${field('Änderung als YAML', 'patch', { rows: 10, class: 'code', spellcheck: 'false', autofocus: true, placeholder: 'machine:\n  sysctls:\n    vm.nr_hugepages: "1024"' })}<pre class="out" hidden></pre>`,

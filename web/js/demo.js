@@ -125,15 +125,20 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.9.4', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.9.5', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');
   if (path === '/state') return { ...S, jobs: S.jobs.map(j => ({ ...j, log: j.log.trim().split('\n').pop() })) };
+  if (path === '/history') {
+    const since = Number(new URLSearchParams(url.split('?')[1]).get('since')) || 0, now = Date.now(), samples = [];
+    for (let t = Math.max(since + 5000, now - 600_000); t <= now; t += 5000) samples.push({ t, nodes: Object.fromEntries(S.nodes.map((n, i) => { const w = 1 + 0.18 * Math.sin(t / 23_000 + i * 2) + 0.07 * Math.sin(t / 7000 + i); return [n.name, [n.cpu.used * w, n.cpu.total, n.mem.used * (1 + (w - 1) / 5), n.mem.total]]; })) });
+    return { now, samples };
+  }
   if (path === '/update/auto') { UPD.auto = b.auto; return {}; }
   if (path === '/update') return { ...UPD };
   if (path === '/prepare') return { ready: true, nodes: S.nodes.map(n => ({ name: n.name, config: false, restart: false })), rollout: null };
-  if (path.startsWith('/talos/versions')) return { latest: '1.15.0', nodes: S.nodes.map(n => ({ name: n.name, version: n.talos, target: n.talos === 'v1.15.0' ? null : '1.15.0', modules: ['iscsi-tools', 'qemu-guest-agent', 'util-linux-tools'] })) };
+  if (path.startsWith('/talos/versions')) return { latest: '1.15.0', nodes: S.nodes.map(n => ({ name: n.name, version: n.talos, target: n.talos === 'v1.15.0' ? null : '1.15.0', modules: n.modules || ['iscsi-tools', 'qemu-guest-agent', 'util-linux-tools'] })) };
   if (path.startsWith('/apps/updates')) return { apps: S.apps.filter(a => !a.system).map((a, i) => ({ kind: a.kind, ns: a.ns, name: a.name, state: i === 0 && !a.updated ? 'newer' : 'current', containers: a.images })) };
   if (path === '/internet') return { hosts: [{ host: 'github.com', ok: true }] };
   if (path.startsWith('/images/')) return { url: SYSTEMS[path.slice(8)]?.url || ISOS[path.slice(8)]?.url || 'https://example.com/beispiel-in-der-demo.iso' };
@@ -184,6 +189,9 @@ export async function handle(method, url, b) {
   }
   if (p[0] === 'nodes') {
     const n = need(S.nodes.find(x => x.name === p[1]), 'Node');
+    n.modules ||= ['iscsi-tools', 'qemu-guest-agent', 'util-linux-tools'];
+    if (p[2] === 'modules' && method === 'GET') return { version: n.talos, installed: n.modules, available: [['amd-ucode', 'Aktueller Microcode für AMD-Prozessoren'], ['intel-ucode', 'Aktueller Microcode für Intel-Prozessoren'], ['i915', 'Treiber für Intel-Grafik'], ['nvidia-container-toolkit-production', 'NVIDIA-Grafikkarten in Apps nutzen'], ['tailscale', 'VPN-Zugang zum Node'], ['nfs-utils', 'NFS-Freigaben einbinden'], ['zfs', 'ZFS-Dateisystem'], ['thunderbolt', 'Thunderbolt-Geräte']].map(([name, text]) => ({ name, text })) };
+    if (p[2] === 'modules') { job(n, 'Module einspielen', (log, done) => later(4000, () => { n.modules = [...n.modules, ...b.modules]; log('Alle Erweiterungen sind da.'); done(); })); return {}; }
     if (p[2] === 'services') return ['apid', 'auditd', 'containerd', 'cri', 'dashboard', 'etcd', 'kubelet', 'machined', 'trustd', 'udevd'].map(id => ({ id, state: 'Running', health: 'OK', since: 'vor 9 Tagen', event: 'Health check successful' }));
     if (p[2] === 'dmesg') return { text: '[talos] booting Talos v1.14.9\n[talos] service[apid](Running): Health check successful\n[talos] service[etcd](Running): Health check successful\n[talos] service[kubelet](Running): Health check successful' };
     if (p[2] === 'config') return { text: 'version: v1alpha1\nmachine:\n  type: controlplane\n  token: (verborgen)\n  install:\n    disk: /dev/nvme0n1\n  features:\n    kubernetesTalosAPIAccess:\n      enabled: true\ncluster:\n  clusterName: zuhause\n  secret: (verborgen)\n' };

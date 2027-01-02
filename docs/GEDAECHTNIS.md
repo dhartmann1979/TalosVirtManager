@@ -2,7 +2,7 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
-## Mehr Systeme und Apps, Leiste unten (02.01.2027, Version 0.9.4)
+## Mehr Systeme und Apps, Leiste unten (02.01.2027, Version 0.9.5)
 
 - **Leiste unten** (Wunsch): Zustand links, Arbeiten, Meldungen, Design, Konto und „Info & Rechtliches“ rechts. Oben bleibt nur die Suche.
 - **Windows** kommt als Testversion aus dem Microsoft Evaluation Center (Server 2025 und 2022, Windows 11 Enterprise, deutsch). Der Server liest den Link von der Seite, sonst gilt die hinterlegte Weiterleitung.
@@ -13,7 +13,9 @@ Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 - **Apps öffnen** (web/js/openurl.js): eigene IP vor Node-Port vor Webadresse (Ingress); interne Namen nur ohne andere Freigabe. Datenbanken haben keinen Knopf; ohne Freigabe steht dort „Freigeben“.
 - **Während eines Updates** wartet die Seite (`/state` liefert `app` und `updating`) und lädt bei neuer Version selbst neu. Das automatische Update kündigt sich 8 Sekunden vorher an.
 - **Talos-Update** (`talosUpgrade` in server/prepare.js): baut den Installer aus dem Bauplan des Nodes, prüft die Erweiterungen für die Zielversion bei der Image Factory und danach am Node. Nie automatisch. Noch an keinem echten Cluster erprobt.
-- **Einrichtung** hat die Reiter Prüfen, Updates, Konto. Fehlendes installiert weiter der Installer (neu: `--check`), weil die Oberfläche sonst volle Administratorrechte bräuchte.
+- Die Seite heißt jetzt **Einstellungen**, mit Reiter **Module** (optionale Talos-Erweiterungen installieren, Entfernen fehlt noch).
+- **Live-Graphen** (web/js/graphs.js): Verlauf der letzten Stunde nur im Arbeitsspeicher des Servers (`/history`), nach Neustart leer.
+- **Einstellungen** haben die Reiter Prüfen, Updates, Konto. Fehlendes installiert weiter der Installer (neu: `--check`), weil die Oberfläche sonst volle Administratorrechte bräuchte.
 - **Updates** (`server/versions.js`): Talos-Ziel aus den GitHub-Veröffentlichungen, je Schritt eine Nebenversion. Apps: Prüfsumme des Tags in der Registry gegen das laufende Image, Update schreibt `tag@sha256`. Registries im eigenen Netz werden nicht abgefragt.
 - **Noch nicht geprüft:** Updates für Apps und Talos auf einem echten Cluster, Start der Apps und ISOs auf einem echten Cluster, ISO-Ermittlung vom Server aus.
 

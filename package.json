@@ -1,6 +1,6 @@
 {
   "name": "talosvirtmanager",
-  "version": "0.9.4",
+  "version": "0.9.5",
   "description": "Weboberfläche für VMs, Container, Nodes, Speicher und Netzwerk auf Talos Linux",
   "private": true,
   "type": "module",

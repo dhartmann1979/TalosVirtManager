@@ -12,7 +12,7 @@ export const TALOSCONFIG = process.env.TALOSCONFIG || '/var/run/secrets/talos.de
 export const available = () => existsSync(TALOSCONFIG);
 
 function need() {
-  if (!available()) throw Object.assign(new Error('Der Zugriff auf die Talos-API ist noch nicht freigeschaltet. Die Anleitung steht unter „Einrichtung“.'), { status: 409 });
+  if (!available()) throw Object.assign(new Error('Der Zugriff auf die Talos-API ist noch nicht freigeschaltet. Die Anleitung steht unter „Einstellungen“.'), { status: 409 });
 }
 const base = ip => ['--talosconfig', TALOSCONFIG, '-n', ip];
 

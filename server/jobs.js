@@ -75,7 +75,7 @@ async function awaitBoot(name, boot, log) {
 }
 export async function power(name, action, opts = {}) {
   const { n, s } = await find(name);
-  if (!talos.available()) throw conflict('Der Zugriff auf die Talos-API ist noch nicht freigeschaltet. Die Anleitung steht unter „Einrichtung“.');
+  if (!talos.available()) throw conflict('Der Zugriff auf die Talos-API ist noch nicht freigeschaltet. Die Anleitung steht unter „Einstellungen“.');
   if (!n.ready && !opts.force) throw conflict('Der Node ist nicht bereit.');
   protectEtcd(n, s);
   const args = action === 'upgrade' ? opts.args || talos.upgradeArgs(n.talos, opts) : null;

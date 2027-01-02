@@ -183,6 +183,9 @@ test('Automatisches Update: Schalter speichern, eigenes Image darf getauscht wer
   await ok('POST', '/update/auto', { auto: false });
   const s = await state();
   assert.match(s.app, /^\d+\.\d+\.\d+$/); assert.equal(s.updating, '');
+  const h = await ok('GET', '/history');
+  assert.ok(h.samples.length > 0 && h.samples.at(-1).t <= h.now);
+  assert.equal((await ok('GET', `/history?since=${h.now + 60_000}`)).samples.length, 0);
   assert.match(kubectl(['-n', 'talos-virt-manager', 'get', 'configmap', 'talosvirtmanager-update', '-o', 'yaml']), /auto: "false"/);
   assert.equal(kubectl(['auth', 'can-i', 'patch', 'deployments/talosvirtmanager', '-n', 'talos-virt-manager', '--as=system:serviceaccount:talos-virt-manager:talosvirtmanager']).trim(), 'yes');
 });
@@ -191,7 +194,7 @@ test('Nodes sperren, räumen und nach Neustart freigeben', async () => {
   await ok('POST', '/nodes/node-a/uncordon', {});
   await ok('POST', '/nodes/node-a/drain', {}); await sleep(1500);
   assert.equal((await state()).jobs[0].status, 'done');
-  const r = await call('POST', '/nodes/node-a/reboot', {}); assert.equal(r.status, 409); assert.match(r.body.error, /Einrichtung/);
+  const r = await call('POST', '/nodes/node-a/reboot', {}); assert.equal(r.status, 409); assert.match(r.body.error, /Einstellungen/);
   kubectl(['annotate', 'node', 'node-a', 'talosvirtmanager.io/uncordon-after-boot=boot-0']);
   for (let i = 0; i < 25 && (await state()).nodes[0].cordoned; i++);
   assert.equal((await state()).nodes[0].cordoned, false);
