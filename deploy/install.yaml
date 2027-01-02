@@ -65,7 +65,7 @@ metadata: { name: talosvirtmanager, namespace: talos-virt-manager }
 rules:
   - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-admin], verbs: [get, patch] }
   - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-tls], verbs: [get] }
-  - { apiGroups: [""], resources: [configmaps], resourceNames: [talosvirtmanager-rollout, talosvirtmanager-backup], verbs: [get, patch, delete] }
+  - { apiGroups: [""], resources: [configmaps], resourceNames: [talosvirtmanager-rollout, talosvirtmanager-backup, talosvirtmanager-update], verbs: [get, patch, delete] }
   - { apiGroups: [talos.dev], resources: [serviceaccounts], verbs: [create] }
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -97,7 +97,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: talosvirtmanager
-          image: ghcr.io/dhartmann1979/talosvirtmanager:0.7.1
+          image: ghcr.io/dhartmann1979/talosvirtmanager:0.8.0
           imagePullPolicy: IfNotPresent
           env:
             - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }

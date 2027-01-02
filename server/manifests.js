@@ -1,4 +1,5 @@
 // Baut aus den Formulareingaben Kubernetes-Objekte. Reine Funktionen, daher vollständig testbar.
+import { SYSTEMS, ISOS, WINDOWS_MIN } from '../web/js/catalog.js';
 export class InputError extends Error { status = 400; }
 const fail = m => { throw new InputError(m); };
 
@@ -31,11 +32,7 @@ const storage = (gi, storageClass, shared, volumeMode) => ({
   ...(storageClass && { storageClassName: name(storageClass, 'Speicherklasse') }),
 });
 
-export const IMAGES = {
-  ubuntu2404: { label: 'Ubuntu 24.04 LTS', url: 'https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img', user: 'ubuntu', min: 10 },
-  debian13: { label: 'Debian 13', url: 'https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2', user: 'debian', min: 10 },
-  alma10: { label: 'AlmaLinux 10', url: 'https://repo.almalinux.org/almalinux/10/cloud/x86_64/images/AlmaLinux-10-GenericCloud-latest.x86_64.qcow2', user: 'almalinux', min: 10 },
-};
+export const IMAGES = SYSTEMS;
 
 // Zwischenablage: KubeVirt kennt dafür kein Feld. Ein Hook ergänzt deshalb beim Start den Kanal,
 // über den QEMU mit dem Programm spice-vdagent in der VM spricht. Nur Shell-Bordmittel, kein sed nötig.
@@ -58,7 +55,7 @@ export function clipAnnotation(annotations, on) {
   if (on) rest.push({ args: ['--version', 'v1alpha3'], configMap: { name: CLIP, key: 'hook.sh', hookPath: '/usr/bin/onDefineDomain' } });
   return rest.length ? JSON.stringify(rest) : null;
 }
-export const DESKTOPS = { xfce: { ubuntu2404: ['xubuntu-desktop-minimal'], debian13: ['task-xfce-desktop'] }, gnome: { ubuntu2404: ['ubuntu-desktop-minimal'], debian13: ['task-gnome-desktop'] } };
+export const DESKTOPS = { xfce: { ubuntu2604: ['xubuntu-desktop-minimal'], ubuntu2404: ['xubuntu-desktop-minimal'], debian13: ['task-xfce-desktop'] }, gnome: { ubuntu2604: ['ubuntu-desktop-minimal'], ubuntu2404: ['ubuntu-desktop-minimal'], debian13: ['task-gnome-desktop'] } };
 const KEYBOARDS = ['de', 'ch', 'us', 'gb', 'fr'];
 
 /** Liefert { vm, secret } für eine neue VM. source: image | url | iso */
@@ -69,7 +66,7 @@ export function vm(f, volumeMode) {
   const windows = f.source === 'iso' && f.windows === true;
   const preset = IMAGES[f.image];
   let src, isoUrl;
-  if (f.source === 'image') src = preset?.url || fail('Betriebssystem auswählen.');
+  if (f.source === 'image') src = (preset && (preset.url || f.resolved)) || fail('Betriebssystem auswählen.');
   else if (f.source === 'url') src = httpUrl(f.url, 'Adresse des Abbilds');
   else if (f.source === 'iso') isoUrl = httpUrl(f.url, 'Adresse der ISO-Datei');
   else fail('Quelle auswählen.');
@@ -80,7 +77,10 @@ export function vm(f, volumeMode) {
     // Das schlanke Cloud-Image bringt keine Grafiktreiber mit.
     if (f.image === 'debian13') src = src.replace('genericcloud', 'generic');
   }
-  const disk = int(f.disk, desktop ? 25 : f.source === 'image' ? preset.min : 1, 65536, 'Festplatte');
+  const need = f.source === 'image' ? preset.min : windows ? WINDOWS_MIN : Object.hasOwn(ISOS, f.image) ? ISOS[f.image].min : null;
+  if (need && cores < need.cores) fail(`CPU-Kerne: dieses System braucht mindestens ${need.cores}.`);
+  if (need && mem < need.memory) fail(`Arbeitsspeicher: dieses System braucht mindestens ${need.memory} GB.`);
+  const disk = int(f.disk, desktop ? 25 : need?.disk ?? 1, 65536, 'Festplatte');
 
   const bus = windows ? 'sata' : 'virtio';
   const disks = [{ name: 'system', bootOrder: 1, disk: { bus } }];
@@ -112,7 +112,7 @@ export function vm(f, volumeMode) {
       ...(f.password && { password: String(f.password), chpasswd: { expire: false } }),
       ...(keys.length && { ssh_authorized_keys: keys }),
       keyboard: { layout: keyboard }, package_update: true,
-      packages: ['qemu-guest-agent', ...agent, ...(desktop && f.image === 'ubuntu2404' ? ['linux-generic'] : [])],
+      packages: ['qemu-guest-agent', ...agent, ...(desktop && f.image.startsWith('ubuntu') ? ['linux-generic'] : [])],
       runcmd: [['systemctl', 'enable', '--now', 'qemu-guest-agent'],
         // Unter Wayland erreicht spice-vdagent die Zwischenablage nicht zuverlässig.
         ...(f.desktop === 'gnome' && desktop ? [['sh', '-c', "for f in /etc/gdm3/custom.conf /etc/gdm3/daemon.conf; do [ -f $f ] && sed -i 's/^#\\?WaylandEnable=.*/WaylandEnable=false/' $f; done; true"]] : [])],

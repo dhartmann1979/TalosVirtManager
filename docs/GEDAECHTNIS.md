@@ -2,6 +2,22 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
+## Aufgeräumte Oberfläche (02.01.2027, Version 0.8.0)
+
+Auftrag des Nutzers: Optik aufgeräumter, intuitiver, professionell und hübsch. Farbwelt Navy aus 0.7.0 bleibt.
+- Menü in Gruppen: Betrieb, Infrastruktur, System.
+- Übersicht: Zustand und Kennzahlen zuerst, dann Störungen und Warnungen, darunter die Belegung der Nodes.
+- Auslastung als Balken statt Ringe. Bei Nodes sind „Ressourcen“ und „Auslastung“ eine Spalte.
+- Die Leiste „Mit Auswahl“ erscheint erst, wenn eine VM angekreuzt ist.
+- Flächen folgen jetzt auch im hellen Design dem Thema, vorher blieben Teile dunkel.
+
+### Noch in 0.8.0
+- **Kleine Displays** (Wunsch: dort effektiv arbeiten): unten vier Menüpunkte plus „Mehr“, Tabellen als kompakte Karten.
+- **Aktualisierung** (`server/update.js`): liest die neueste GitHub-Veröffentlichung und tauscht nur das eigene Image. Ändert sich sonst etwas am Manifest, verlangt die App den Installer, Rechte gibt sie sich nie selbst. „Automatisch“ ist ab Werk aus: Wer Veröffentlichungen im Repo anlegen darf, steuert damit den Cluster.
+- **Kataloge** (`web/js/catalog.js`, `server/catalog.js`): VM-Systeme und ISOs mit Mindestwerten, Apps. Wechselnde Dateinamen werden beim Anlegen beim Hersteller ermittelt. Windows bleibt ohne automatischen Download.
+- **Systemzeichen:** eigene Kürzel mit Farbe. Der Nutzer wünscht Logos mit Markenhinweis: Der Hinweis ist unten rechts, Logo-Dateien kann er selbst unter `web/logos/` ablegen.
+- **Noch nicht geprüft:** Aktualisierung in einem echten Cluster, Start der neuen Abbilder, ISO-Ermittlung gegen die echten Listen, die Apps aus dem Katalog (manche brauchen unter den Sicherheitsregeln des Clusters eigene Einstellungen).
+
 ## Fehler 406 bei Konsole und VM-Aktionen (31.12.2026, Version 0.7.1)
 
 Vom Nutzer auf einem echten Cluster gemeldet, betraf alle Versionen bis 0.7.0.

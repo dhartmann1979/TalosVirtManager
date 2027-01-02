@@ -1,3 +1,4 @@
+import { SYSTEMS, ISOS } from './catalog.js';
 // Nachgestellter Cluster für die Vorschau. Alle Namen und Werte sind erfunden.
 const G = 2 ** 30, M = 2 ** 20, now = Date.now(), at = min => new Date(now - min * 60_000).toISOString();
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -124,12 +125,15 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
+const UPD = { current: '0.8.0', latest: null, installer: false, notes: null, auto: false, installing: '', error: '' };
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');
   if (path === '/state') return { ...S, jobs: S.jobs.map(j => ({ ...j, log: j.log.trim().split('\n').pop() })) };
+  if (path === '/update/auto') { UPD.auto = b.auto; return {}; }
+  if (path === '/update') return { ...UPD };
   if (path === '/prepare') return { ready: true, nodes: S.nodes.map(n => ({ name: n.name, config: false, restart: false })), rollout: null };
-  if (path === '/images') return IMAGES;
+  if (path === '/images') return [...Object.entries(SYSTEMS), ...Object.entries(ISOS)].map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, rec: i.rec, iso: id in ISOS, desktop: /^(ubuntu|debian)/.test(id) }));
   if (path === '/disks') return pools();
   if (p[0] === 'backup') return backupCall(method, p, b);
   if (p[0] === 'disks') { if (S.jobs.some(j => j.node === p[1] && j.status === 'running')) fail('Auf diesem Node läuft bereits eine Aktion.'); diskJob(DISKS.nodes.find(n => n.name === p[1]), p, b); return {}; }

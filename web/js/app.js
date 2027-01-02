@@ -1,10 +1,11 @@
 import { api, demo } from './api.js';
-import { h, $, put, icon, status, bytes, num, ago, moment, label, toast, confirm, form, showText } from './ui.js';
+import { osBadge, h, $, put, icon, status, bytes, num, ago, moment, label, toast, confirm, form, showText } from './ui.js';
 import * as F from './forms.js';
 import * as C from './console.js';
 
 let grid = false; try { grid = localStorage.getItem('tvm-vms') === 'kacheln'; } catch { /* ohne Speicher: Liste */ }
 const order = {}, picked = new Set(); // Sortierung je Seite, ausgewählte VMs
+let U = null, uAt = 0; // Aktualisierung der App
 let R = null, rAt = 0; // Stand der Node-Vorbereitung
 let B = null, bAt = 0, bBusy = false; // Backups
 let D = null, dAt = 0, dBusy = false, dKey = ''; // Laufwerke, seltener geladen als der Rest
@@ -23,7 +24,8 @@ const empty = (title, text, button) => h`<div class="empty"><h2>${title}</h2><p 
 const chip = (ic, green) => h`<span class="chip ${green ? 'g' : ''}">${icon(ic)}</span>`;
 const ring = (v, color) => h`<svg class="ring" viewBox="0 0 58 58" aria-hidden="true" style="--c:${color || 'var(--blue)'}"><circle cx="29" cy="29" r="25"/>${v > 0 && h`<circle cx="29" cy="29" r="25" pathLength="100" stroke-dasharray="${Math.max(1, Math.min(100, v))} 100"/>`}</svg>`;
 const gauge = (v, big, small, color) => h`<div class="gauge">${ring(v, color)}<div><b>${big}</b><span class="soft small">${small}</span></div></div>`;
-const mini = (name, v, color) => { const p = Math.round(Math.max(0, Math.min(100, v))); return h`<span class="mini">${name}${ring(p, p > 90 ? 'var(--bad)' : color)}<b>${p} %</b></span>`; };
+const mini = (name, v, color) => { const p = Math.round(Math.max(0, Math.min(100, v))); return h`<span class="mini ${p > 90 ? 'hot' : ''}"><span>${name}</span><i style="--v:${p}%;--c:${color || 'var(--blue)'}"></i><b>${p} %</b></span>`; };
+const usage = (name, v, text, color) => h`<span class="use">${mini(name, v, color)}<small>${text}</small></span>`;
 const res = rows => h`<div class="res">${rows.filter(Boolean).map(([ic, t]) => h`<span>${icon(ic)}${t}</span>`)}</div>`;
 const pool = n => { const p = D?.nodes?.find(x => x.name === n.name)?.pool; return p?.max > 0 ? { used: p.max - p.free, total: p.max } : null; };
 const count = (n, type, one, many) => { const c = n.blocks.filter(b => b.type === type).length; return `${c} ${c === 1 ? one : many}`; };
@@ -103,7 +105,7 @@ const jobList = jobs => h`<section><h2>Laufende Arbeiten</h2><ul class="list">${
 const recentJobs = () => S.jobs.filter(j => j.status === 'running' || Date.now() - new Date(j.ended) < 600_000);
 const setupOpen = () => checks().filter(c => !c.ok && c.need).length;
 
-const bulkBar = (n, total) => h`<div class="with"><label for="bulk">Mit Auswahl</label><select id="bulk"><option value="">Aktion wählen</option><option value="start">Starten</option><option value="stop">Herunterfahren</option><option value="restart">Neu starten</option>${B?.target?.ready && h`<option value="backup">Jetzt sichern</option>`}</select><button class="btn main" data-act="bulk" ${n ? '' : h`disabled`}>Ausführen</button><span class="n">${n ? `${n} von ${total} ausgewählt` : `${total} ${total === 1 ? 'VM' : 'VMs'}`}</span></div>`;
+const bulkBar = (n, total) => n > 0 && h`<div class="with"><label for="bulk">Mit Auswahl</label><select id="bulk"><option value="">Aktion wählen</option><option value="start">Starten</option><option value="stop">Herunterfahren</option><option value="restart">Neu starten</option>${B?.target?.ready && h`<option value="backup">Jetzt sichern</option>`}</select><button class="btn main" data-act="bulk" ${n ? '' : h`disabled`}>Ausführen</button><span class="n">${n} von ${total} ausgewählt</span></div>`;
 /** Eine Aktion für alle ausgewählten VMs. Was gerade nicht passt, wird übersprungen und genannt. */
 async function runBulk(kind, vms) {
   const fit = { start: v => v.status === 'Stopped', stop: v => v.status === 'Running', restart: v => v.status === 'Running', backup: v => B.items.some(i => i.kind === 'vm' && i.ns === v.ns && i.name === v.name && !i.reason && bkStatus(i)[0] !== 'busy') }[kind], go = vms.filter(fit), bad = [];
@@ -122,10 +124,14 @@ const VIEWS = {
       const jobs = recentJobs();
       const sum = k => S.nodes.reduce((a, n) => ({ used: a.used + n[k].used, total: a.total + n[k].total }), { used: 0, total: 0 }), cpu = sum('cpu'), mem = sum('mem'), healthy = apps.filter(a => appStatus(a)[0] !== 'bad').length;
       const word = S.nodes.some(n => n.measured) ? 'genutzt' : 'reserviert';
-      return h`${setupOpen() > 0 && h`<p class="note">Bei der Einrichtung fehlt noch etwas. <a href="#einrichtung">Einrichtung öffnen</a></p>`}
+      return h`${U?.latest && !U.installing && h`<p class="note">Version ${U.latest} ist verfügbar. <a href="#einrichtung">Zum Aktualisieren</a></p>`}${setupOpen() > 0 && h`<p class="note">Bei der Einrichtung fehlt noch etwas. <a href="#einrichtung">Einrichtung öffnen</a></p>`}
       ${freshDrives().map(({ n, d }) => h`<div class="note new">${chip('drive')}<div><b>Neues Laufwerk in ${n.name}</b><br>${label(d.size)} ${d.kind}${d.model && `, ${d.model}`}</div><a class="btn" href="#speicher">Einbinden</a><button class="btn icon" data-act="hideDrive" data-id="${driveKey(n, d)}" aria-label="Hinweis ausblenden">${icon('x')}</button></div>`)}
-      <div class="stage"><div class="top"><h2 class="big">${bad.length === 0 ? 'Im Cluster läuft alles rund' : bad.length === 1 ? 'Eine Sache braucht dich' : `${bad.length} Dinge brauchen dich`}</h2>
-      <div class="gauges">${gauge(pct(cpu), `${Math.round(pct(cpu))} %`, `CPU ${word}`)}${gauge(pct(mem), `${Math.round(pct(mem))} %`, `Speicher ${word}`)}${gauge(S.vms.length ? run / S.vms.length * 100 : 0, `${run} von ${S.vms.length}`, 'VMs laufen', 'var(--cream)')}${gauge(apps.length ? healthy / apps.length * 100 : 0, `${healthy} von ${apps.length}`, 'Apps in Ordnung', 'var(--mint)')}</div></div>
+      <div class="summary"><h2 class="big ${bad.length ? 'attn' : 'fine'}">${bad.length === 0 ? 'Im Cluster läuft alles rund' : bad.length === 1 ? 'Eine Sache braucht dich' : `${bad.length} Dinge brauchen dich`}</h2>
+      <div class="gauges">${gauge(pct(cpu), `${Math.round(pct(cpu))} %`, `CPU ${word}`)}${gauge(pct(mem), `${Math.round(pct(mem))} %`, `Speicher ${word}`)}${gauge(S.vms.length ? run / S.vms.length * 100 : 0, `${run} von ${S.vms.length}`, 'VMs laufen', 'var(--mint)')}${gauge(apps.length ? healthy / apps.length * 100 : 0, `${healthy} von ${apps.length}`, 'Apps in Ordnung', 'var(--mint)')}</div></div>
+      ${jobs.length > 0 && jobList(jobs)}
+      <div class="two"><section><h2>${bad.length ? 'Braucht Aufmerksamkeit' : 'Alles in Ordnung'}</h2>${bad.length ? h`<ul class="list">${bad.map(([s, t, m, o]) => h`<li><div><b>${t}</b><br>${status(s)}${m && h`<br><span class="soft small">${m}</span>`}</div>${o && o[0] !== '#' ? h`<button class="btn" data-open="${o}">Ansehen</button>` : h`<a class="btn" href="${o || '#speicher'}">Ansehen</a>`}</li>`)}</ul>` : h`<p class="soft">Keine VM, App oder Node meldet ein Problem.</p>`}</section>
+      <section><h2>Letzte Warnungen</h2>${S.events.length ? h`<ul class="list">${S.events.slice(0, 5).map(e => h`<li><div><b>${e.name}</b> <span class="soft small">${ago(e.at)}</span><br><span class="small">${e.message}</span></div></li>`)}</ul>` : h`<p class="soft">Keine Warnungen in der letzten Stunde.</p>`}</section></div>
+      <section class="cluster"><h2>Nodes und Belegung</h2>
       <div class="map">${S.nodes.map(n => {
     const reserved = n.blocks.reduce((a, b) => a + b.mem, 0), w = m => m / n.mem.total * 100;
     return h`<div class="node"><button class="who" data-open="${open('node', n)}"><b>${n.name}</b>${status(nodeStatus(n))}</button>
@@ -133,10 +139,7 @@ const VIEWS = {
     const t = `${b.name}, ${bytes(b.mem)}`, cls = `${b.type}${w(b.mem) * n.mem.total / max < 9 ? ' thin' : ''}`, st = `width:${w(b.mem)}%`;
     return b.type === 'system' ? h`<span class="${cls}" style="${st}" title="${t}"><b>${b.name}</b>${bytes(b.mem)}</span>` : h`<button class="${cls}" style="${st}" title="${t}" aria-label="${t}" data-find="${b.type}|${b.ns}|${b.name}"><b>${b.name}</b>${bytes(b.mem)}</button>`;
   })}<span class="free">${bytes(Math.max(0, n.mem.total - reserved))} frei</span></div></div>`;
-  })}<p class="key"><span style="--c:var(--blue)">VMs</span><span style="--c:#0b7d5a">Apps</span><span style="--c:#59628a">System</span>Breite = reservierter Arbeitsspeicher</p></div></div>
-      ${jobs.length > 0 && jobList(jobs)}
-      <div class="two"><section><h2>${bad.length ? 'Braucht Aufmerksamkeit' : 'Alles in Ordnung'}</h2>${bad.length ? h`<ul class="list">${bad.map(([s, t, m, o]) => h`<li><div><b>${t}</b><br>${status(s)}${m && h`<br><span class="soft small">${m}</span>`}</div>${o && o[0] !== '#' ? h`<button class="btn" data-open="${o}">Ansehen</button>` : h`<a class="btn" href="${o || '#speicher'}">Ansehen</a>`}</li>`)}</ul>` : h`<p class="soft">Keine VM, App oder Node meldet ein Problem.</p>`}</section>
-      <section><h2>Letzte Warnungen</h2>${S.events.length ? h`<ul class="list">${S.events.slice(0, 5).map(e => h`<li><div><b>${e.name}</b> <span class="soft small">${ago(e.at)}</span><br><span class="small">${e.message}</span></div></li>`)}</ul>` : h`<p class="soft">Keine Warnungen in der letzten Stunde.</p>`}</section></div>`;
+  })}<p class="key"><span style="--c:var(--blue)">VMs</span><span style="--c:#0b7d5a">Apps</span><span style="--c:#59628a">System</span>Breite = reservierter Arbeitsspeicher</p></div></section>`;
     },
   },
   vms: {
@@ -147,13 +150,13 @@ const VIEWS = {
       const list = S.vms.filter(v => match(v.name, v.ns, v.os, v.node, v.ip, vmStatus(v)[1]));
       if (list.length && grid) return h`<div class="tiles">${list.map(v => {
         const on = v.status === 'Running', off = v.status === 'Stopped', id = open('vm', v);
-        return h`<article class="tile" data-open="${id}"><button class="mon ${on ? '' : 'off'}" data-act="${on ? 'screen' : off ? 'start' : 'show'}" data-id="${id}">${on && h`<img data-shot="${v.ns}/${v.name}" alt="" hidden>`}<b>${v.os || 'Unbekanntes System'}</b><span class="go">${on ? h`${icon('vm')}Konsole öffnen` : off ? h`${icon('play')}Einschalten` : vmStatus(v)[1]}</span></button>
+        return h`<article class="tile" data-open="${id}"><button class="mon ${on ? '' : 'off'}" data-act="${on ? 'screen' : off ? 'start' : 'show'}" data-id="${id}">${on && h`<img data-shot="${v.ns}/${v.name}" alt="" hidden>`}<b>${osBadge(v.os)} ${v.os || 'Unbekanntes System'}</b><span class="go">${on ? h`${icon('vm')}Konsole öffnen` : off ? h`${icon('play')}Einschalten` : vmStatus(v)[1]}</span></button>
         <div class="in"><div class="hd">${link('vm', v)}${status(vmStatus(v))}</div><div class="soft">${cores(v)}, ${bytes(v.memory)}<br>${v.node ? `${v.node}, ${v.ip || 'noch ohne Adresse'}` : `Bereich ${v.ns}`}</div></div></article>`;
       })}</div>`;
       const by = { Name: v => v.name, Status: v => vmStatus(v)[1], Ressourcen: v => v.memory, Auslastung: v => v.use ? v.use.cpu / v.cores : -1, Node: v => v.node };
       for (const id of picked) if (!S.vms.some(v => open('vm', v) === id)) picked.delete(id);
       const n = list.filter(v => picked.has(open('vm', v))).length;
-      return h`${bulkBar(n, list.length)}${list.length ? cells([{ th: h`<th class="pick"><input type="checkbox" data-pickall aria-label="Alle auswählen" ${n === list.length ? h`checked` : ''}></th>` }, 'Name', 'Status', 'Ressourcen', 'Auslastung', 'Node', ''], sorted(list, by).map(v => { const id = open('vm', v), on = v.status === 'Running'; return h`<tr data-open="${id}"><td class="pick"><input type="checkbox" data-pick="${id}" aria-label="${v.name} auswählen" ${picked.has(id) ? h`checked` : ''}></td><td><div class="nm">${chip('vm')}<div>${link('vm', v)}<br><span class="soft small">${v.os || 'Unbekanntes System'}</span></div></div></td>${td('Status', status(vmStatus(v)))}
+      return h`${bulkBar(n, list.length)}${list.length ? cells([{ th: h`<th class="pick"><input type="checkbox" data-pickall aria-label="Alle auswählen" ${n === list.length ? h`checked` : ''}></th>` }, 'Name', 'Status', 'Ressourcen', 'Auslastung', 'Node', ''], sorted(list, by).map(v => { const id = open('vm', v), on = v.status === 'Running'; return h`<tr data-open="${id}"><td class="pick"><input type="checkbox" data-pick="${id}" aria-label="${v.name} auswählen" ${picked.has(id) ? h`checked` : ''}></td><td><div class="nm">${osBadge(v.os)}<div>${link('vm', v)}<br><span class="soft small">${v.os || 'Unbekanntes System'}</span></div></div></td>${td('Status', status(vmStatus(v)))}
         ${td('Ressourcen', res([['chipset', cores(v)], ['ram', bytes(v.memory)], ['disk', bytes(v.disks.reduce((x, d) => x + d.size, 0))]]))}${td('Auslastung', v.use ? h`<div class="live">${mini('CPU', v.use.cpu / v.cores * 100)}${mini('RAM', v.use.mem / v.memory * 100, 'var(--mint)')}</div>` : h`<span class="soft">${on && !S.setup.metrics ? 'Keine Messwerte' : '–'}</span>`)}${td('Node', v.node ? h`${v.node}<br><span class="soft small">${v.ip || 'noch ohne Adresse'}</span>` : '–')}
         <td class="acts"><div class="row">${on ? h`${iconBtn('screen', id, `Konsole von ${v.name}`, 'vm')}${iconBtn('restart', id, `${v.name} neu starten`, 'again')}${iconBtn('stop', id, `${v.name} herunterfahren`, 'stop')}` : v.status === 'Stopped' ? iconBtn('start', id, `${v.name} starten`, 'play') : ''}</div></td></tr>`; }), by) : nothing()}`;
     },
@@ -173,10 +176,10 @@ const VIEWS = {
   nodes: {
     title: 'Nodes', icon: 'node', count: () => S.nodes.length,
     render: () => {
-      const by = { Name: n => n.name, Status: n => nodeStatus(n)[1], Ressourcen: n => n.mem.total, Auslastung: n => pct(n.mem), Talos: n => n.talos }, list = S.nodes.filter(n => match(n.name, n.ip, n.talos));
-      return list.length ? cells(['Name', 'Status', 'Ressourcen', 'Auslastung', 'Läuft hier', 'Talos', ''], sorted(list, by).map(n => { const p = pool(n), id = open('node', n), busy = nodeStatus(n)[0] === 'busy'; return h`<tr data-open="${id}"><td><div class="nm">${chip('node')}<div>${link('node', n)}<br><span class="soft small">${n.controlPlane ? 'Steuerung' : 'Arbeit'}, ${n.ip}</span></div></div></td>${td('Status', status(nodeStatus(n)))}
-        ${td('Ressourcen', res([['chipset', `${num(n.cpu.used)} von ${num(n.cpu.total)} Kernen`], ['ram', `${bytes(n.mem.used)} von ${bytes(n.mem.total)}`], p && ['disk', `${bytes(p.used)} von ${bytes(p.total)}`]]))}${td('Auslastung', h`<div class="live">${mini('CPU', pct(n.cpu))}${mini('RAM', pct(n.mem))}${p && mini('Platte', pct(p), 'var(--mint)')}</div>`)}
-        ${td('Läuft hier', h`${count(n, 'vm', 'VM', 'VMs')}<br>${count(n, 'app', 'App', 'Apps')}`)}${td('Talos', n.talos || 'unbekannt')}<td class="acts"><div class="row">${n.cordoned ? iconBtn('uncordon', id, `${n.name} freigeben`, 'play') : ''}<button class="btn icon" data-act="reboot" data-id="${id}" aria-label="${n.name} neu starten" title="Neu starten" ${busy || !S.setup.talosReady ? h`disabled` : ''}>${icon('again')}</button></div></td></tr>`; }), by) : nothing();
+      const by = { Name: n => n.name, Status: n => nodeStatus(n)[1], Auslastung: n => pct(n.mem), Talos: n => n.talos }, list = S.nodes.filter(n => match(n.name, n.ip, n.talos));
+      return list.length ? cells(['Name', 'Status', 'Auslastung', 'Läuft hier', 'Talos', ''], sorted(list, by).map(n => { const p = pool(n), id = open('node', n), busy = nodeStatus(n)[0] === 'busy'; return h`<tr data-open="${id}"><td><div class="nm">${chip('node')}<div>${link('node', n)}<br><span class="soft small">${n.controlPlane ? 'Steuerung' : 'Arbeit'}, ${n.ip}</span></div></div></td>${td('Status', status(nodeStatus(n)))}
+        ${td('Auslastung', h`<div class="live wide">${usage('CPU', pct(n.cpu), `${num(n.cpu.used)} von ${num(n.cpu.total)} Kernen`)}${usage('RAM', pct(n.mem), `${bytes(n.mem.used)} von ${bytes(n.mem.total)}`)}${p && usage('Platte', pct(p), `${bytes(p.used)} von ${bytes(p.total)}`, 'var(--mint)')}</div>`)}
+        ${td('Läuft hier', h`${count(n, 'vm', 'VM', 'VMs')}<span class="join">, </span><br>${count(n, 'app', 'App', 'Apps')}`)}${td('Talos', n.talos || 'unbekannt')}<td class="acts"><div class="row">${n.cordoned ? iconBtn('uncordon', id, `${n.name} freigeben`, 'play') : ''}<button class="btn icon" data-act="reboot" data-id="${id}" aria-label="${n.name} neu starten" title="Neu starten" ${busy || !S.setup.talosReady ? h`disabled` : ''}>${icon('again')}</button></div></td></tr>`; }), by) : nothing();
     },
   },
   speicher: {
@@ -220,7 +223,7 @@ const VIEWS = {
   einrichtung: {
     title: 'Einrichtung', icon: 'setup', nosearch: true, count: () => setupOpen() || '',
     render: () => h`<section><ul class="list even">${checks().map(c => h`<li>${status(c.ok ? ['ok', 'Bereit'] : c.busy ? ['busy', 'Läuft'] : c.need ? ['bad', 'Fehlt'] : ['warn', 'Optional'])}<div><b>${c.title}</b><br><span class="soft">${c.ok ? c.good : c.text}</span>${!c.ok && c.cmd && h`<div class="cmd" style="margin-top:10px"><pre class="out">${c.cmd}</pre><button class="btn" data-copy="${c.cmd}">Kopieren</button></div>`}${!c.ok && c.html && h`<div style="margin-top:10px">${c.html}</div>`}${!c.ok && c.url && h`<p><a href="${c.url[0]}" target="_blank" rel="noopener">${c.url[1]}</a></p>`}</div></li>`)}</ul></section>
-      <section><h2>Aktualisieren</h2><p class="soft" style="margin-bottom:10px">Der Installer bringt TalosVirtManager auf den neuesten Stand. VMs und Apps laufen dabei weiter.</p><div class="cmd"><pre class="out">${INSTALL}</pre><button class="btn" data-copy="${INSTALL}">Kopieren</button></div></section>
+      <section class="update"><h2>Aktualisieren</h2>${updateView()}<p class="soft">Von Hand geht es mit dem Installer. VMs und Apps laufen beim Aktualisieren weiter.</p><div class="cmd"><pre class="out">${INSTALL}</pre><button class="btn" data-copy="${INSTALL}">Kopieren</button></div></section>
       <section><h2>Konto</h2><div class="row">${btn('password', 'Passwort ändern')}</div></section>
       <p class="soft small">Kubernetes ${S.version}</p>`,
   },
@@ -303,7 +306,7 @@ function drawPanel() {
   if (!panel) return;
   const [type, o] = find(panel);
   if (!o) { $('panel').close(); return; }
-  const [st, body] = DETAIL[type](o), out = String(h`<div class="dh">${chip(VIEWS_ICON[type], type === 'app')}<div><h2>${o.name}</h2>${st && status(st)}${o.ns && h`<span class="soft small">Bereich ${o.ns}</span>`}</div><button class="btn icon" data-closepanel aria-label="Schließen">${icon('x')}</button></div><div class="db">${body}</div>`);
+  const [st, body] = DETAIL[type](o), out = String(h`<div class="dh">${type === 'vm' ? osBadge(o.os) : chip(VIEWS_ICON[type], type === 'app')}<div><h2>${o.name}</h2>${st && status(st)}${o.ns && h`<span class="soft small">Bereich ${o.ns}</span>`}</div><button class="btn icon" data-closepanel aria-label="Schließen">${icon('x')}</button></div><div class="db">${body}</div>`);
   if (out === panelKey) return;
   const top = $('panel').scrollTop, f = focusKey($('panel')); panelKey = out; $('panel').innerHTML = out; $('panel').scrollTop = top; refocus($('panel'), f);
 }
@@ -334,17 +337,20 @@ $('find').addEventListener('input', drawHits); $('find').addEventListener('focus
 $('find').addEventListener('keydown', e => { if (e.key === 'Enter') $('hits').querySelector('button')?.click(); if (e.key === 'ArrowDown') { e.preventDefault(); $('hits').querySelector('button')?.focus(); } if (e.key === 'Escape') { $('find').value = ''; drawHits(); } });
 $('hits').addEventListener('keydown', e => { const b = document.activeElement, n = e.key === 'ArrowDown' ? b.nextElementSibling : e.key === 'ArrowUp' ? b.previousElementSibling || $('find') : null; if (n) { e.preventDefault(); n.focus(); } if (e.key === 'Escape') { $('hits').hidden = true; $('find').focus(); } });
 document.addEventListener('keydown', e => { if (e.key === '/' && !e.target.closest('input,textarea,select,[contenteditable],#desk,dialog') && $('desk').hidden && !$('shell').hidden) { e.preventDefault(); $('find').focus(); } });
+document.addEventListener('click', e => { const more = document.querySelector('#nav .more[open]'); if (more && (!more.contains(e.target) || e.target.closest('a'))) more.open = false; });
 document.addEventListener('click', e => { if (!e.target.closest('#finder') || e.target.closest('#hits button')) $('hits').hidden = true; for (const d of document.querySelectorAll('#icons details[open]')) if (!d.contains(e.target) || e.target.closest('.menu>div button')) d.open = false; });
 
+const MAIN = ['uebersicht', 'vms', 'apps', 'nodes'];
+const GROUPS = { vms: 'Betrieb', nodes: 'Infrastruktur', einrichtung: 'System' };
 function draw() {
   if (!S) return;
   const id = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'uebersicht', v = VIEWS[id];
   if (id !== view) { view = id; last = ''; $('search').value = ''; scrollTo(0, 0); }
   document.title = `${v.title} – TalosVirtManager`; $('title').textContent = v.title; $('search').hidden = Boolean(v.nosearch);
-  const nav = String(h`<div class="brand"><img src="icon.svg" alt="">TalosVirtManager</div>${Object.entries(VIEWS).map(([k, x]) => h`<a href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.nav || x.title}<span class="count">${x.count?.()}</span></a>`)}<div class="grow"></div>${demo ? h`<p class="foot2">Demo mit Beispieldaten</p>` : h`<p class="foot2">Kubernetes ${S.version}</p>`}`);
+  const nav = String(h`<div class="brand"><img src="icon.svg" alt="">TalosVirtManager</div>${Object.entries(VIEWS).map(([k, x]) => h`${GROUPS[k] && h`<p class="grp">${GROUPS[k]}</p>`}<a class="${MAIN.includes(k) ? '' : 'sec'}" href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.nav || x.title}<span class="count">${x.count?.()}</span></a>`)}<details class="more"><summary class="${MAIN.includes(id) ? '' : 'on'}">${icon('more')}Mehr</summary><div>${Object.entries(VIEWS).filter(([k]) => !MAIN.includes(k)).map(([k, x]) => h`<a href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.title}</a>`)}</div></details><div class="grow"></div>${demo ? h`<p class="foot2">Demo mit Beispieldaten</p>` : h`<p class="foot2">Kubernetes ${S.version}</p>`}`);
   if ($('nav').dataset.k !== nav) { $('nav').dataset.k = nav; $('nav').innerHTML = nav; if ($('nav').scrollWidth > $('nav').clientWidth) $('nav').querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
   drawTop();
-  const out = String(h`${offline && h`<p class="note bad">${offline} Angezeigt wird der letzte bekannte Stand.</p>`}${v.render()}${v.system && h`<label class="check"><input type="checkbox" id="sys" ${showSystem ? h`checked` : ''}><span>Systemdienste anzeigen</span></label>`}`);
+  const out = String(h`${offline && h`<p class="note bad">${offline} Angezeigt wird der letzte bekannte Stand.</p>`}${v.render()}${v.system && h`<label class="check"><input type="checkbox" id="sys" ${showSystem ? h`checked` : ''}><span>Systemdienste anzeigen</span></label>`}<footer class="legal"><button class="btn" data-act="legal">Markenhinweis</button></footer>`);
   if (out !== last) { const f = focusKey($('main')), k = $('bulk')?.value, c = document.activeElement?.dataset?.pick; last = out; $('main').innerHTML = out; if (k && $('bulk')) $('bulk').value = k; if (c) $('main').querySelector(`[data-pick="${c}"]`)?.focus({ preventScroll: true }); put($('tools'), v.tools?.()); refocus($('main'), f); C.paintShots(); if (id === 'vms') C.refreshShots(); }
   drawPanel(); C.sync();
 }
@@ -357,8 +363,21 @@ async function load() {
   }
   if (solo) { document.title = `${solo[2]} – Konsole`; if (!soloOpen) { soloOpen = true; C.openConsole({ ns: solo[1], name: solo[2] }, solo[3], true); } return C.sync(); }
   // Sobald eine Aktion beginnt oder endet, sofort neu lesen.
-  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); loadBackup(key !== dKey || location.hash === '#backup'); dKey = key; loadPrepare(); draw();
+  const key = S.jobs.map(j => j.id + j.status).join(); loadDrives(key !== dKey); loadBackup(key !== dKey || location.hash === '#backup'); dKey = key; loadPrepare(); loadUpdate(); draw();
 }
+async function loadUpdate() {
+  if (Date.now() - uAt < 3600_000) return;
+  uAt = Date.now(); try { U = await api('GET', '/update'); draw(); } catch { /* nächster Versuch folgt */ }
+}
+const updateView = () => {
+  if (!U) return h`<p class="soft">Version wird geprüft …</p>`;
+  const manual = U.latest && U.installer;
+  return h`<p>Installiert ist Version <b>${U.current}</b>. ${U.installing ? `Version ${U.installing} wird eingespielt, die Oberfläche startet gleich neu.` : U.latest ? `Version ${U.latest} ist verfügbar.` : U.error ? '' : 'Das ist der neueste Stand.'} ${U.notes && h`<a href="${U.notes}" target="_blank" rel="noopener">Was ist neu?</a>`}</p>
+    ${U.error && h`<p class="note bad">${U.error}</p>`}
+    ${manual && h`<p class="note">Diese Version braucht neue Einstellungen im Cluster. Führe dafür den Befehl unten auf deinem Rechner aus.</p>`}
+    <div class="row">${U.latest && !U.installer && btn('update', `Auf ${U.latest} aktualisieren`, { cls: 'main', off: Boolean(U.installing) })}${btn('checkUpdate', 'Jetzt prüfen')}</div>
+    <label class="check"><input type="checkbox" id="autoup" ${U.auto ? h`checked` : ''}><span>Automatisch aktualisieren<small>Neue Versionen aus GitHub werden ohne Rückfrage eingespielt, sobald keine Arbeit läuft.</small></span></label>`;
+};
 async function loadPrepare() {
   if (!S?.setup.talosReady || Date.now() - rAt < (R?.rollout?.state === 'running' || location.hash === '#einrichtung' ? 8000 : 60_000)) return;
   rAt = Date.now(); try { R = await api('GET', '/prepare'); draw(); } catch { /* nächster Versuch folgt */ }
@@ -436,6 +455,9 @@ const ACT = {
   delService: s => confirm(`Freigabe ${s.name} löschen?`, 'Die Adresse ist danach nicht mehr erreichbar.', 'Freigabe löschen', () => act('DELETE', `/services/${s.ns}/${s.name}`, null, 'Freigabe gelöscht')),
   delIngress: i => confirm(`Webadresse ${i.rules[0]?.host} löschen?`, 'Die App selbst bleibt erhalten.', 'Webadresse löschen', () => act('DELETE', `/ingresses/${i.ns}/${i.name}`, null, 'Webadresse gelöscht')),
   bkTarget: () => F.backupTarget(B.target), bkPlan: () => F.backupPlan(B), bkSync: () => act('POST', '/backup/sync', {}, 'Ziel wird neu eingelesen'),
+  update: () => confirm(`Auf Version ${U.latest} aktualisieren?`, 'Die Oberfläche ist etwa eine Minute nicht erreichbar. VMs und Apps laufen weiter.', 'Aktualisieren', async () => { await api('POST', '/update', {}); uAt = 0; toast('Aktualisierung gestartet'); await load(); }),
+  legal: () => F.legal(),
+  checkUpdate: async () => { U = await api('GET', '/update?neu=1'); uAt = Date.now(); draw(); },
   bkRun: i => act('POST', '/backup/run', { type: i.kind, ns: i.ns, name: i.name }, `Backup von ${i.name} gestartet`), bkRestore: (i, id) => F.backupRestore(i, i.sets.find(s => s.id === id), S),
   bkDelete: (i, id) => { const s = i.sets.find(x => x.id === id); return confirm('Backup löschen?', `Der Stand von ${i.name} vom ${moment(s.at)} wird auf dem Ziel endgültig gelöscht. Andere Stände bleiben vollständig erhalten.`, 'Backup löschen', () => act('DELETE', `/backup/sets/${id}`, null, 'Backup wird gelöscht')); },
   yaml: (o, _, type) => showText(`YAML von ${o.name}`, async () => (await api('GET', `/yaml/${type === 'app' ? o.kind : type}/${o.ns || '-'}/${o.name}`)).yaml),

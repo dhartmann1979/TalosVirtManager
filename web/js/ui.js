@@ -8,6 +8,7 @@ export const $ = id => document.getElementById(id);
 export const put = (el, x) => { el.innerHTML = part(x); };
 
 const P = {
+  more: '<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3"/>',
   home: '<rect x="3" y="4" width="18" height="6"/><rect x="3" y="14" width="8" height="6"/><rect x="15" y="14" width="6" height="6"/>',
   vm: '<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8M12 16v4"/>', app: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/>',
   node: '<rect x="3" y="4" width="18" height="7" rx="1"/><rect x="3" y="13" width="18" height="7" rx="1"/><path d="M7 7.5h.01M7 16.5h.01"/>',
@@ -21,6 +22,12 @@ const P = {
   back: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.8"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/>', win: '<path d="M10 5H4v15h15v-6M14 4h6v6M20 4l-9 9"/>', min: '<path d="m6 10 6 6 6-6"/>', split: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M12 5v14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>', text: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m7 9 3 3-3 3M13 15h4"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>', stop: '<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>', again: '<path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/>', pause: '<path d="M8 5v14M16 5v14"/>',
 };
+// Eigene Kürzel. Liegt unter web/logos/ eine Datei des Herstellers, erscheint diese.
+const noLogo = new Set();
+if (globalThis.document) document.addEventListener('error', e => { const i = e.target; if (i.dataset?.logo) { noLogo.add(i.dataset.logo); i.remove(); } }, true);
+const logo = file => noLogo.has(file) ? '' : `<img data-logo="${file}" src="logos/${file}.svg" alt="">`;
+const OS = [[/ubuntu/i, 'Ub', '#c2491d', 'ubuntu'], [/debian/i, 'Db', '#a8155a', 'debian'], [/alma/i, 'Am', '#1d5fa8', 'alma'], [/rocky/i, 'Ro', '#12785a', 'rocky'], [/fedora/i, 'Fe', '#2b4fa0', 'fedora'], [/arch/i, 'Ar', '#14739c', 'arch'], [/alpine/i, 'Ap', '#0e4f7a', 'alpine'], [/windows/i, 'Wi', '#0067b8', 'windows'], [/home assistant/i, 'HA', '#0b7f99', 'homeassistant']];
+export const osBadge = os => { const [, short, color, file] = OS.find(([re]) => re.test(os || '')) || [0, 'VM', '#59628a', '']; return new Raw(`<span class="os" style="--os:${color}" role="img" aria-label="${short === 'VM' ? 'Unbekanntes System' : 'Systemzeichen ' + short}">${short}${file && logo(file)}</span>`); };
 export const icon = n => new Raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`);
 
 const nf = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });

@@ -173,6 +173,12 @@ test('Volumes', async () => {
   assert.equal((await call('POST', '/volumes/apps/daten/expand', { size: 5 })).status, 400);
   await ok('DELETE', '/volumes/apps/daten');
 });
+test('Automatisches Update: Schalter speichern, eigenes Image darf getauscht werden', async () => {
+  await ok('POST', '/update/auto', { auto: true });
+  await ok('POST', '/update/auto', { auto: false });
+  assert.match(kubectl(['-n', 'talos-virt-manager', 'get', 'configmap', 'talosvirtmanager-update', '-o', 'yaml']), /auto: "false"/);
+  assert.equal(kubectl(['auth', 'can-i', 'patch', 'deployments/talosvirtmanager', '-n', 'talos-virt-manager', '--as=system:serviceaccount:talos-virt-manager:talosvirtmanager']).trim(), 'yes');
+});
 test('Nodes sperren, räumen und nach Neustart freigeben', async () => {
   await ok('POST', '/nodes/node-a/cordon', {}); assert.ok((await state()).nodes[0].cordoned);
   await ok('POST', '/nodes/node-a/uncordon', {});

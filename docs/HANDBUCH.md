@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.7.1. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.8.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -125,9 +125,9 @@ Sie ist auf jeder Seite da:
 1. **Neue Laufwerke.** Ein Hinweis erscheint, sobald eine Platte nachgesteckt wurde. Mit dem Kreuz blendest du ihn aus.
 2. **Zustand in einem Satz.** Hier siehst du, ob etwas deine Aufmerksamkeit braucht.
 3. **Kennzahlen.** Auslastung aller Nodes, laufende VMs und Apps ohne Störung.
-4. **Was läuft wo.** Jeder Balken ist ein Node, seine Länge steht für den Arbeitsspeicher. Blau sind VMs, Grün Apps, Grau das System, der Rest ist frei. Ein Klick auf einen Block öffnet die Details.
-5. **Braucht Aufmerksamkeit.** Alle Störungen mit Ursache und direktem Weg dorthin.
-6. **Letzte Warnungen.** Meldungen aus dem Cluster, die neuesten zuerst.
+4. **Braucht Aufmerksamkeit.** Alle Störungen mit Ursache und direktem Weg dorthin.
+5. **Letzte Warnungen.** Meldungen aus dem Cluster, die neuesten zuerst.
+6. **Was läuft wo.** Jeder Balken ist ein Node, seine Länge steht für den Arbeitsspeicher. Blau sind VMs, Grün Apps, Grau das System, der Rest ist frei. Ein Klick auf einen Block öffnet die Details.
 
 Laufen gerade Arbeiten an Nodes, erscheint zusätzlich **Laufende Arbeiten** mit dem Knopf **Verlauf**.
 
@@ -142,9 +142,9 @@ Auf dem Handy liegt das Menü unten:
 1. **Liste filtern** nach Name, System, Node, Adresse oder Status.
 2. **Kacheln oder Liste.** Dein Browser merkt sich die Wahl.
 3. **Neue VM** anlegen.
-4. **Mehrere VMs auf einmal.** Links ankreuzen, Aktion wählen, **Ausführen**. Möglich sind Starten, Herunterfahren, Neu starten und Jetzt sichern. VMs, zu denen die Aktion gerade nicht passt, werden übersprungen.
+4. **Mehrere VMs auf einmal.** Links ankreuzen, dann erscheint diese Leiste. Aktion wählen, **Ausführen**. Möglich sind Starten, Herunterfahren, Neu starten und Jetzt sichern. VMs, zu denen die Aktion gerade nicht passt, werden übersprungen.
 5. **Name.** Ein Klick öffnet die Details.
-6. **Auslastung.** CPU und Arbeitsspeicher, die die VM gerade braucht. Ab 90 % wird der Ring rot. Dafür müssen unter **Einrichtung** die Messwerte bereit sein.
+6. **Auslastung.** CPU und Arbeitsspeicher, die die VM gerade braucht. Ab 90 % wird der Balken rot. Dafür müssen unter **Einrichtung** die Messwerte bereit sein.
 7. **Schnellzugriff:** Konsole, Neustart, Herunterfahren oder Starten.
 
 Ein Klick auf eine Spaltenüberschrift sortiert die Liste, ein zweiter dreht die Reihenfolge um. Das geht auch bei Apps, Nodes und Volumes.
@@ -191,6 +191,10 @@ Unter **Weitere Einstellungen**:
 6. **VM löschen.** Löscht auch die Festplatten. Ist die VM ausgeschaltet, kannst du sie mit **Festplatten behalten** retten. Zur Sicherheit tippst du den Namen ein.
 
 > Ein Snapshot ersetzt keine Sicherung: Er liegt auf demselben Speicher wie die VM. Dafür ist das [Backup](#11-backup-und-wiederherstellung) da.
+
+### Katalog für Systeme und ISOs
+
+Unter **Neue VM** steht bei jedem System, wie viele Kerne, wie viel RAM und Festplatte es mindestens braucht. Beim Auswählen füllt sich die Größe mit einem Vorschlag, darunter lässt sich nichts anlegen. Installations-ISOs holt der Cluster in der jeweils neuesten Version vom Hersteller. Für Windows gibst du die Adresse deiner ISO selbst an. Das farbige Kürzel neben einer VM zeigt ihr System. Eigene Logo-Dateien legst du unter `web/logos/` ab, siehe dort. Der Knopf **Markenhinweis** steht unten rechts.
 
 ## 7. Konsole
 
@@ -280,6 +284,10 @@ Ohne dauerhaften Speicher gehen Daten beim nächsten Neustart der App verloren.
 
 In den Details kannst du die App **neu starten**, die **Version ändern**, **skalieren** (0 hält sie an) und je Instanz das **Protokoll** lesen. Beim Löschen bleiben Volumes und Freigaben erhalten.
 
+### App-Katalog
+
+Unter **Neue App** wählst du oben eine Vorlage. Image, Port, Arbeitsspeicher und Speicherpfad sind dann ausgefüllt. Datenbanken verlangen zusätzlich ein Passwort.
+
 ## 9. Nodes
 
 ![Liste der Nodes mit Auslastung, nummeriert](bilder/nodes.png)
@@ -287,9 +295,8 @@ In den Details kannst du die App **neu starten**, die **Version ändern**, **ska
 Jede Zeile ist ein Server im Cluster. *Steuerung* verwaltet den Cluster, *Arbeit* führt nur VMs und Apps aus.
 
 1. **Name.** Ein Klick öffnet die Details.
-2. **Ressourcen.** Was genutzt wird und was vorhanden ist.
-3. **Auslastung** von CPU, Arbeitsspeicher und den Platten in Longhorn. Ab 90 % wird der Ring rot.
-4. **Neu starten.** Räumt den Node zuerst.
+2. **Auslastung** von CPU, Arbeitsspeicher und den Platten in Longhorn, daneben, was genutzt wird und vorhanden ist. Ab 90 % wird der Balken rot.
+3. **Neu starten.** Räumt den Node zuerst.
 
 <img src="bilder/node-details.png" alt="Details eines Nodes mit nummerierten Knöpfen" width="560">
 
@@ -498,6 +505,10 @@ curl -fsSL https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main
 ```
 
 VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
+
+### Aktualisieren aus der Oberfläche
+
+Unter **Einrichtung** zeigt **Aktualisieren**, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. **Automatisch aktualisieren** ist ab Werk aus. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
 
 ## 15. Hilfe bei Problemen
 

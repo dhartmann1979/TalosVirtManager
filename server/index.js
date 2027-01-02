@@ -12,6 +12,7 @@ import { invalidate } from './state.js';
 import { reconcile } from './jobs.js';
 import { step } from './prepare.js';
 import * as backup from './backup.js';
+import * as update from './update.js';
 import { upgrade } from './console.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -132,6 +133,6 @@ const port = Number(process.env.PORT || 8443);
 srv.listen(port, () => log({ event: 'ready', port, tls: !plain }));
 // Erneuerte Zertifikate ohne Neustart übernehmen.
 if (!plain) setInterval(async () => { try { const c = await auth.tls(); if (c.cert !== cert.cert) { srv.setSecureContext({ ...c, minVersion: 'TLSv1.2' }); cert = c; log({ event: 'certificate' }); } } catch (e) { log({ event: 'certificate', message: e.message }); } }, 600_000).unref();
-const tick = () => reconcile().then(step).then(backup.tick).catch(e => log({ event: 'reconcile', message: e.message }));
+const tick = () => reconcile().then(step).then(backup.tick).then(update.tick).catch(e => log({ event: 'reconcile', message: e.message }));
 tick(); setInterval(tick, 20_000);
 process.on('SIGTERM', () => { srv.close(() => process.exit(0)); srv.closeAllConnections(); setTimeout(() => process.exit(0), 3000).unref(); });

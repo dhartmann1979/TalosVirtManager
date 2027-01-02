@@ -189,3 +189,21 @@ test('Backups zusammenfassen und nur eigene, überzählige löschen', () => {
   const old = '2026-01-01T00:00:00Z', snap = (id, i = 0, c = old) => ({ metadata: { name: `tvm-${id.repeat(12)}-${i}`, creationTimestamp: c }, spec: { volume: `pvc-${i}` } });
   assert.deepEqual(backup.spare([snap('1'), snap('3', 0, '2026-01-03T00:00:00Z'), snap('4', 0, '2026-01-04T00:00:00Z'), { metadata: { name: 'von-hand', creationTimestamp: old }, spec: { volume: 'pvc-0' } }], sets).map(s => s.metadata.name[4]), ['1']);
 });
+
+test('Katalog: Mindestwerte gelten, Adressen und Versionen werden richtig gewählt', async () => {
+  const { vm } = await import('../server/manifests.js');
+  const { SOURCES } = await import('../server/catalog.js');
+  const base = { name: 'a', ns: 'vms', source: 'image', image: 'fedora', resolved: 'https://example.com/f.qcow2', cores: 1, memory: 2, disk: 10, password: 'x' };
+  assert.ok(vm(base).vm);
+  assert.throws(() => vm({ ...base, memory: 1 }), /mindestens 2 GB/);
+  assert.equal(SOURCES.debian[1]('ab  debian-13.9.0-amd64-netinst.iso\ncd  debian-13.10.0-amd64-netinst.iso\nef  debian-edu-14.0.0-amd64-netinst.iso'), 'https://cdimage.debian.org/debian-cd/current/amd64/iso-cd/debian-13.10.0-amd64-netinst.iso');
+  assert.equal(SOURCES.ubuntu[1]('x *ubuntu-26.04-desktop-amd64.iso\ny *ubuntu-26.04.1-desktop-amd64.iso'), 'https://releases.ubuntu.com/resolute/ubuntu-26.04.1-desktop-amd64.iso');
+});
+
+test('Aktualisierung: nur neuere Versionen, Image-Tausch nur bei sonst gleichem Manifest', async () => {
+  const { newer, shape } = await import('../server/update.js');
+  assert.ok(newer('0.10.0', '0.9.1')); assert.ok(!newer('0.8.0', '0.8.0')); assert.ok(!newer('abc', '0.8.0'));
+  const m = (v, verb) => `rules: [${verb}]\n---\nimage: ghcr.io/dhartmann1979/talosvirtmanager:${v}\n`;
+  assert.equal(shape(m('0.8.0', 'get')), shape(m('0.9.0', 'get')));
+  assert.notEqual(shape(m('0.8.0', 'get')), shape(m('0.9.0', 'patch')));
+});

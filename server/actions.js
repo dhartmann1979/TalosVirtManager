@@ -8,6 +8,9 @@ import * as jobs from './jobs.js';
 import * as prepare from './prepare.js';
 import * as disks from './disks.js';
 import * as backup from './backup.js';
+import * as update from './update.js';
+import * as catalog from './catalog.js';
+import { ISOS } from '../web/js/catalog.js';
 import { screenshot } from './console.js';
 import { changePassword } from './auth.js';
 
@@ -38,10 +41,13 @@ export const routes = {
   // Verläufe können lang werden, hier reicht die letzte Zeile.
   'GET /state': async () => ({ ...(await state()), jobs: jobs.jobs.map(({ log, ...j }) => ({ ...j, log: log.trim().split('\n').pop() })), setup: { ...(await state()).setup, talosReady: talos.available() } }),
   'GET /jobs/:id': async p => ({ text: jobs.jobs.find(j => j.id === p.id)?.log || '' }),
+  'GET /update': (p, b, q) => update.overview(q.get('neu') === '1'),
+  'POST /update': () => update.install(),
+  'POST /update/auto': (p, b) => update.setAuto(b),
   'GET /prepare': () => prepare.overview(),
   'POST /prepare': () => prepare.begin(),
   'DELETE /prepare': () => prepare.stop(),
-  'GET /images': async () => Object.entries(m.IMAGES).map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, desktop: Boolean(m.DESKTOPS.xfce[id]) })),
+  'GET /images': async () => [...Object.entries(m.IMAGES), ...Object.entries(ISOS)].map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, rec: i.rec, iso: Object.hasOwn(ISOS, id), desktop: Boolean(m.DESKTOPS.xfce[id]) })),
   'POST /password': async (p, b) => { await changePassword(b.old, b.next); return { relogin: true }; },
   'GET /yaml/:kind/:ns/:name': async p => {
     const o = await get(url(kindOf(p.kind, [...APP, 'vm', 'volume', 'service', 'ingress', 'node', 'pod']), p.ns === '-' ? null : p.ns, p.name));
@@ -53,7 +59,10 @@ export const routes = {
   // Virtuelle Maschinen
   'POST /vms': async (p, b) => {
     const cls = (await state()).classes, use = cls.find(c => b.storageClass ? c.name === b.storageClass : c.forVms) || cls.find(c => c.default);
-    const { vm, secret } = m.vm(b, b.shared && use?.migratable ? 'Block' : undefined);
+    // Adressen aus dem Katalog bestimmt immer der Server.
+    const found = await catalog.address(b.image);
+    const input = { ...b, resolved: b.source === 'image' ? found : undefined, ...(b.source === 'iso' && Object.hasOwn(ISOS, b.image) && { url: found, isoSize: ISOS[b.image].isoSize }) };
+    const { vm, secret } = m.vm(input, b.shared && use?.migratable ? 'Block' : undefined);
     await ensureNamespace(b.ns);
     if (b.clipboard) await ensureClip(b.ns);
     const made = await post(url('vm', b.ns), vm);
