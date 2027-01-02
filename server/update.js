@@ -46,7 +46,8 @@ const configUrl = url('configmap', ownNamespace, CONFIG);
 const gone = e => { if (e.status !== 404) throw e; return null; };
 let auto; // undefined: noch nicht gelesen
 async function readAuto() {
-  if (auto === undefined) auto = (await get(configUrl).catch(gone))?.data?.auto === 'true';
+  // Ab Werk an, ausgeschaltet wird nur auf ausdrücklichen Wunsch.
+  if (auto === undefined) auto = (await get(configUrl).catch(gone))?.data?.auto !== 'false';
   return auto;
 }
 export async function setAuto(b) {
@@ -80,8 +81,10 @@ export async function install() {
   return { version };
 }
 
+let triedAt = 0;
 export async function tick() {
-  if (installing || !(await readAuto())) return;
+  if (installing || process.env.UPDATE_AUTO === '0' || !(await readAuto())) return;
   await check(false);
-  if (found && !found.installer && !jobs.some(j => j.status === 'running')) await install();
+  // Nach einem Fehlschlag erst in einer Stunde wieder.
+  if (found && !found.installer && !jobs.some(j => j.status === 'running') && Date.now() - triedAt > HOUR) { triedAt = Date.now(); await install(); }
 }

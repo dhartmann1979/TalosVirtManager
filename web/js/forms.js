@@ -74,7 +74,7 @@ export const snapshotVm = v => form({
 
 export const newApp = () => form({
   title: 'Neue App', submit: 'App starten',
-  body: h`<fieldset><legend>Aus dem Katalog</legend>${picks('catalog', [['', 'Eigene', 'Selbst ausfüllen'], ...Object.entries(APPS).map(([id, a]) => [id, a.label, a.about])], '')}</fieldset><div class="grid">${nameField('wiki')}${spaces('apps')}</div>
+  body: h`<fieldset><legend>Aus dem Katalog</legend>${picks('catalog', [['', 'Eigene', 'Selbst ausfüllen'], ...Object.entries(APPS).map(([id, a]) => [id, h`${osBadge(a.label)} ${a.label}`, a.about])], '')}</fieldset><div class="grid">${nameField('wiki')}${spaces('apps')}</div>
     ${field('Container-Image', 'image', { placeholder: 'nginx:1.29', autocomplete: 'off' }, 'Aus Docker Hub oder mit vollständiger Adresse, zum Beispiel ghcr.io/name/app:1.2')}
     <div class="grid">${field('Instanzen', 'replicas', { type: 'number', min: 0, max: 100, value: 1 })}${field('Arbeitsspeicher in MB', 'memory', { type: 'number', min: 16, value: 128 }, 'Wird für jede Instanz reserviert')}</div>
     <fieldset><legend>Erreichbarkeit</legend>${picks('expose', [['ClusterIP', 'Nur im Cluster', 'Für andere Apps'], ['NodePort', 'Im Netzwerk', 'Port auf jedem Node'], ['LoadBalancer', 'Eigene Adresse', 'Braucht Load Balancer'], ['none', 'Gar nicht', 'Zum Beispiel für Jobs']], 'ClusterIP')}${field('Port der App', 'port', { type: 'number', min: 1, max: 65535, value: 80 })}</fieldset>
@@ -217,4 +217,7 @@ export const changePassword = () => form({
   body: h`${field('Aktuelles Passwort', 'old', { type: 'password', autocomplete: 'current-password' })}${field('Neues Passwort', 'next', { type: 'password', autocomplete: 'new-password' }, 'Mindestens 12 Zeichen')}${field('Neues Passwort wiederholen', 'again', { type: 'password', autocomplete: 'new-password' })}`,
   onSubmit: v => { if (v.next !== v.again) throw new Error('Die neuen Passwörter stimmen nicht überein.'); return act('POST', '/password', { old: v.old, next: v.next }, 'Passwort geändert, bitte neu anmelden'); },
 });
-export const legal = () => form({ title: 'Markenhinweis', body: h`<p>Alle genannten Namen, Marken und Logos wie Ubuntu, Debian, AlmaLinux, Rocky Linux, Fedora, Arch Linux, Alpine Linux, Windows und die Namen der Apps gehören ihren jeweiligen Inhabern. Sie dienen nur dazu, das System oder Programm zu benennen.</p><p>TalosVirtManager ist ein eigenständiges Projekt und wird von keinem dieser Anbieter unterstützt oder geprüft.</p>` });
+export const legal = () => form({ title: 'Info und Rechtliches', body: h`<p><b>TalosVirtManager</b> ist ein eigenständiges Projekt. Keiner der genannten Anbieter unterstützt oder prüft es.</p>
+  <p>Alle Namen, Marken und Logos, zum Beispiel von Ubuntu, Debian, AlmaLinux, Rocky Linux, Fedora, Arch Linux, Alpine Linux, Windows und den Apps im Katalog, gehören ihren jeweiligen Inhabern. Sie dienen nur dazu, das System oder Programm zu benennen. Für ihre Nutzung gelten die Markenregeln der Inhaber.</p>
+  <p>Logo-Dateien: <a href="https://simpleicons.org" target="_blank" rel="noopener">Simple Icons</a> (CC0 1.0). Die Lizenz betrifft die Dateien, nicht die Markenrechte.</p>
+  <p class="soft">Quellcode: <a href="https://github.com/dhartmann1979/TalosVirtManager" target="_blank" rel="noopener">github.com/dhartmann1979/TalosVirtManager</a></p>` });

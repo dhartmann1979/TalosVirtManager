@@ -22,12 +22,13 @@ const P = {
   back: '<path d="M4 12a8 8 0 1 0 2.6-5.9L4 8.5M4 4v4.5h4.5M12 8v4.5l3 1.8"/>', full: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', fit: '<rect x="4" y="5" width="16" height="14" rx="1"/><path d="M8 12h8M10 9.5 7.5 12l2.5 2.5M14 9.5l2.5 2.5-2.5 2.5"/>', win: '<path d="M10 5H4v15h15v-6M14 4h6v6M20 4l-9 9"/>', min: '<path d="m6 10 6 6 6-6"/>', split: '<rect x="3" y="5" width="18" height="14" rx="1.5"/><path d="M12 5v14"/>', search: '<circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/>', text: '<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="m7 9 3 3-3 3M13 15h4"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>', stop: '<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>', again: '<path d="M20 11a8 8 0 1 0-2.3 6M20 5v6h-6"/>', pause: '<path d="M8 5v14M16 5v14"/>',
 };
-// Eigene Kürzel. Liegt unter web/logos/ eine Datei des Herstellers, erscheint diese.
+// Logos aus der Bibliothek Simple Icons. Was dort fehlt (etwa Windows), zeigt ein Kürzel.
 const noLogo = new Set();
 if (globalThis.document) document.addEventListener('error', e => { const i = e.target; if (i.dataset?.logo) { noLogo.add(i.dataset.logo); i.remove(); } }, true);
-const logo = file => noLogo.has(file) ? '' : `<img data-logo="${file}" src="logos/${file}.svg" alt="">`;
-const OS = [[/ubuntu/i, 'Ub', '#c2491d', 'ubuntu'], [/debian/i, 'Db', '#a8155a', 'debian'], [/alma/i, 'Am', '#1d5fa8', 'alma'], [/rocky/i, 'Ro', '#12785a', 'rocky'], [/fedora/i, 'Fe', '#2b4fa0', 'fedora'], [/arch/i, 'Ar', '#14739c', 'arch'], [/alpine/i, 'Ap', '#0e4f7a', 'alpine'], [/windows/i, 'Wi', '#0067b8', 'windows'], [/home assistant/i, 'HA', '#0b7f99', 'homeassistant']];
+const logo = file => noLogo.has(file) ? '' : `<img data-logo="${file}" src="vendor/logos/${file}.svg" alt="">`;
+const OS = [[/ubuntu/i, 'Ub', '#c2491d', 'ubuntu'], [/debian/i, 'Db', '#a8155a', 'debian'], [/alma/i, 'Am', '#1d5fa8', 'almalinux'], [/rocky/i, 'Ro', '#12785a', 'rockylinux'], [/fedora/i, 'Fe', '#2b4fa0', 'fedora'], [/arch/i, 'Ar', '#14739c', 'archlinux'], [/alpine/i, 'Ap', '#0e4f7a', 'alpinelinux'], [/windows/i, 'Wi', '#0067b8', ''], [/home assistant/i, 'HA', '#0b7f99', 'homeassistant'], [/nginx/i, 'Ng', '#00803a', 'nginx'], [/nextcloud/i, 'Nc', '#0072b0', 'nextcloud'], [/vaultwarden/i, 'Vw', '#3b3f63', 'vaultwarden'], [/uptime.?kuma/i, 'Uk', '#1f8f55', 'uptimekuma'], [/grafana/i, 'Gr', '#c25a10', 'grafana'], [/jellyfin/i, 'Jf', '#6c4bb6', 'jellyfin'], [/gitea/i, 'Gt', '#4c7a2a', 'gitea'], [/postgres/i, 'Pg', '#336791', 'postgresql'], [/mariadb/i, 'Ma', '#003545', 'mariadb']];
 export const osBadge = os => { const [, short, color, file] = OS.find(([re]) => re.test(os || '')) || [0, 'VM', '#59628a', '']; return new Raw(`<span class="os" style="--os:${color}" role="img" aria-label="${short === 'VM' ? 'Unbekanntes System' : 'Systemzeichen ' + short}">${short}${file && logo(file)}</span>`); };
+export const hasBadge = name => OS.some(([re]) => re.test(name || ''));
 export const icon = n => new Raw(`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`);
 
 const nf = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 1 });

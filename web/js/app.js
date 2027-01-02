@@ -1,5 +1,5 @@
 import { api, demo } from './api.js';
-import { osBadge, h, $, put, icon, status, bytes, num, ago, moment, label, toast, confirm, form, showText } from './ui.js';
+import { osBadge, hasBadge, h, $, put, icon, status, bytes, num, ago, moment, label, toast, confirm, form, showText } from './ui.js';
 import * as F from './forms.js';
 import * as C from './console.js';
 
@@ -21,6 +21,7 @@ const head = (x, by) => by?.[x] ? h`<th scope="col" ${order[view]?.k === x ? h`a
 const cells = (heads, rows, by) => h`<div class="scroll"><table class="stack"><thead><tr>${heads.map(x => head(x, by) || x?.th || h`<th scope="col">${x || h`<span class="vh">Aktionen</span>`}</th>`)}</tr></thead><tbody>${rows}</tbody></table></div>`;
 const td = (l, x) => h`<td data-l="${l}">${x}</td>`;
 const empty = (title, text, button) => h`<div class="empty"><h2>${title}</h2><p class="soft">${text}</p>${button}</div>`;
+const appBadge = a => hasBadge(a.images[0]?.image) ? osBadge(a.images[0].image) : chip('app', true);
 const chip = (ic, green) => h`<span class="chip ${green ? 'g' : ''}">${icon(ic)}</span>`;
 const ring = (v, color) => h`<svg class="ring" viewBox="0 0 58 58" aria-hidden="true" style="--c:${color || 'var(--blue)'}"><circle cx="29" cy="29" r="25"/>${v > 0 && h`<circle cx="29" cy="29" r="25" pathLength="100" stroke-dasharray="${Math.max(1, Math.min(100, v))} 100"/>`}</svg>`;
 const gauge = (v, big, small, color) => h`<div class="gauge">${ring(v, color)}<div><b>${big}</b><span class="soft small">${small}</span></div></div>`;
@@ -169,7 +170,7 @@ const VIEWS = {
       const by = { Name: a => a.name, Status: a => appStatus(a)[1], Instanzen: a => a.want };
       return list.length ? cells(['Name', 'Status', 'Instanzen', h`<span class="img">Image</span>`, 'Erreichbar über', ''], sorted(list, by).map(a => {
         const svc = S.services.filter(s => s.ns === a.ns && s.targets.includes(a.name));
-        return h`<tr data-open="${open('app', a)}"><td><div class="nm">${chip('app', true)}<div>${link('app', a)}<br><span class="soft small">${a.ns}</span></div></div></td>${td('Status', status(appStatus(a)))}${td('Instanzen', `${a.ready} / ${a.want}`)}${td('Image', a.images.map(i => i.image.replace(/@sha256.*/, '')).join(', '))}${td('Erreichbar über', svc.length ? svc.flatMap(reach).slice(0, 2).map(x => h`<div>${x}</div>`) : '–')}<td class="acts"><div class="row">${iconBtn('restartApp', open('app', a), `${a.name} neu starten`, 'again')}</div></td></tr>`;
+        return h`<tr data-open="${open('app', a)}"><td><div class="nm">${appBadge(a)}<div>${link('app', a)}<br><span class="soft small">${a.ns}</span></div></div></td>${td('Status', status(appStatus(a)))}${td('Instanzen', `${a.ready} / ${a.want}`)}${td('Image', a.images.map(i => i.image.replace(/@sha256.*/, '')).join(', '))}${td('Erreichbar über', svc.length ? svc.flatMap(reach).slice(0, 2).map(x => h`<div>${x}</div>`) : '–')}<td class="acts"><div class="row">${iconBtn('restartApp', open('app', a), `${a.name} neu starten`, 'again')}</div></td></tr>`;
       }), by) : nothing();
     },
   },
@@ -350,7 +351,7 @@ function draw() {
   const nav = String(h`<div class="brand"><img src="icon.svg" alt="">TalosVirtManager</div>${Object.entries(VIEWS).map(([k, x]) => h`${GROUPS[k] && h`<p class="grp">${GROUPS[k]}</p>`}<a class="${MAIN.includes(k) ? '' : 'sec'}" href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.nav || x.title}<span class="count">${x.count?.()}</span></a>`)}<details class="more"><summary class="${MAIN.includes(id) ? '' : 'on'}">${icon('more')}Mehr</summary><div>${Object.entries(VIEWS).filter(([k]) => !MAIN.includes(k)).map(([k, x]) => h`<a href="#${k}" ${k === id ? h`aria-current="page"` : ''}>${icon(x.icon)}${x.title}</a>`)}</div></details><div class="grow"></div>${demo ? h`<p class="foot2">Demo mit Beispieldaten</p>` : h`<p class="foot2">Kubernetes ${S.version}</p>`}`);
   if ($('nav').dataset.k !== nav) { $('nav').dataset.k = nav; $('nav').innerHTML = nav; if ($('nav').scrollWidth > $('nav').clientWidth) $('nav').querySelector('[aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' }); }
   drawTop();
-  const out = String(h`${offline && h`<p class="note bad">${offline} Angezeigt wird der letzte bekannte Stand.</p>`}${v.render()}${v.system && h`<label class="check"><input type="checkbox" id="sys" ${showSystem ? h`checked` : ''}><span>Systemdienste anzeigen</span></label>`}<footer class="legal"><button class="btn" data-act="legal">Markenhinweis</button></footer>`);
+  const out = String(h`${offline && h`<p class="note bad">${offline} Angezeigt wird der letzte bekannte Stand.</p>`}${v.render()}${v.system && h`<label class="check"><input type="checkbox" id="sys" ${showSystem ? h`checked` : ''}><span>Systemdienste anzeigen</span></label>`}<footer class="legal"><button class="btn" data-act="legal">Info &amp; Rechtliches</button></footer>`);
   if (out !== last) { const f = focusKey($('main')), k = $('bulk')?.value, c = document.activeElement?.dataset?.pick; last = out; $('main').innerHTML = out; if (k && $('bulk')) $('bulk').value = k; if (c) $('main').querySelector(`[data-pick="${c}"]`)?.focus({ preventScroll: true }); put($('tools'), v.tools?.()); refocus($('main'), f); C.paintShots(); if (id === 'vms') C.refreshShots(); }
   drawPanel(); C.sync();
 }

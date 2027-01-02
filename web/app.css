@@ -332,10 +332,16 @@ td[data-l=Image]{overflow-wrap:anywhere}
 .os{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;border-radius:9px;background:var(--os);color:#fff;font-size:13px;font-weight:600;line-height:1}
 .dh .os{width:48px;height:48px;font-size:17px}.mon b .os,.picks .os{width:26px;height:26px;border-radius:7px;font-size:11px;margin-right:4px;vertical-align:middle}
 
-.os{position:relative;overflow:hidden}.os img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#fff;padding:3px}
+.os{position:relative;overflow:hidden}.os:has(img){color:transparent}.os img{position:absolute;inset:18%;width:64%;height:64%;object-fit:contain;filter:brightness(0) invert(1)}
 #main{min-height:calc(100vh - 130px);grid-template-rows:repeat(auto-fill,auto)}
 .legal{display:flex;justify-content:flex-end;align-self:end;margin-top:8px}.legal .btn{min-height:32px;font-size:12px;color:var(--soft);background:none}
 .live{grid-template-columns:minmax(0,1fr)}
 @media(max-width:640px){.stack .live,.stack .live.wide{max-width:300px}.stack td[data-l="Läuft hier"] br{display:inline;content:""}.stack td[data-l="Läuft hier"] br::after{content:", "}}
 #main{display:flex;flex-direction:column}#main>*{flex:none}.legal{margin-top:auto;padding-top:8px}#main>h2{margin:8px 0 -8px}
 .join{display:none}@media(max-width:640px){.join{display:inline}.stack td[data-l="Läuft hier"] br{display:none}}
+/* Die Aktionsknöpfe müssen ohne seitliches Rollen sichtbar sein */
+@media(min-width:641px){td,th{padding-inline:10px}.live:not(.wide){width:150px}.mini{gap:6px}}
+@media(min-width:641px) and (max-width:1500px){.res{grid-template-columns:max-content;gap:1px;font-size:13px}td .nm{min-width:200px}td.acts .row{gap:2px}td.acts .btn.icon{width:36px}}
+@media(min-width:641px) and (max-width:1120px){.use{grid-template-columns:1fr;gap:1px}.live.wide{min-width:170px}td .nm{min-width:0}.nm .chip{display:none}}
+@media(min-width:641px) and (max-width:1120px){th.pick+th~th:nth-child(4),td[data-l=Ressourcen]{display:none}.live:not(.wide){width:120px}.mini{grid-template-columns:30px 1fr 34px}td[data-l=Node] span{display:none}}
+@media(min-width:641px) and (max-width:900px){td[data-l=Auslastung],th.pick+th~th:nth-child(5){display:none}}

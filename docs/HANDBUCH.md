@@ -194,7 +194,7 @@ Unter **Weitere Einstellungen**:
 
 ### Katalog für Systeme und ISOs
 
-Unter **Neue VM** steht bei jedem System, wie viele Kerne, wie viel RAM und Festplatte es mindestens braucht. Beim Auswählen füllt sich die Größe mit einem Vorschlag, darunter lässt sich nichts anlegen. Installations-ISOs holt der Cluster in der jeweils neuesten Version vom Hersteller. Für Windows gibst du die Adresse deiner ISO selbst an. Das farbige Kürzel neben einer VM zeigt ihr System. Eigene Logo-Dateien legst du unter `web/logos/` ab, siehe dort. Der Knopf **Markenhinweis** steht unten rechts.
+Unter **Neue VM** steht bei jedem System, wie viele Kerne, wie viel RAM und Festplatte es mindestens braucht. Beim Auswählen füllt sich die Größe mit einem Vorschlag, darunter lässt sich nichts anlegen. Installations-ISOs holt der Cluster in der jeweils neuesten Version vom Hersteller. Für Windows gibst du die Adresse deiner ISO selbst an. Das farbige Kürzel neben einer VM zeigt ihr System. Bekannte Systeme und Apps erscheinen mit ihrem Logo, Windows mit einem Kürzel. Rechte und Quellen stehen unter **Info & Rechtliches** unten rechts.
 
 ## 7. Konsole
 
@@ -508,7 +508,7 @@ VMs, Apps, KubeVirt, CDI und Longhorn bleiben bestehen.
 
 ### Aktualisieren aus der Oberfläche
 
-Unter **Einrichtung** zeigt **Aktualisieren**, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. **Automatisch aktualisieren** ist ab Werk aus. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
+Unter **Einrichtung** zeigt **Aktualisieren**, ob es auf GitHub eine neuere Version gibt. Ein Knopf spielt sie ein, die Oberfläche ist dabei etwa eine Minute nicht erreichbar. **Automatisch aktualisieren** ist ab Werk an und lässt sich dort abschalten. Damit bestimmt, wer im GitHub-Repo Veröffentlichungen anlegen darf, welche Version in deinem Cluster läuft. Braucht eine Version neue Rechte, nimmst du den Installer. Startet eine neue Version nicht, hilft `kubectl -n talos-virt-manager rollout undo deployment/talosvirtmanager`.
 
 ## 15. Hilfe bei Problemen
 

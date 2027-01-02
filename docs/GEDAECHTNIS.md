@@ -13,9 +13,9 @@ Auftrag des Nutzers: Optik aufgeräumter, intuitiver, professionell und hübsch.
 
 ### Noch in 0.8.0
 - **Kleine Displays** (Wunsch: dort effektiv arbeiten): unten vier Menüpunkte plus „Mehr“, Tabellen als kompakte Karten.
-- **Aktualisierung** (`server/update.js`): liest die neueste GitHub-Veröffentlichung und tauscht nur das eigene Image. Ändert sich sonst etwas am Manifest, verlangt die App den Installer, Rechte gibt sie sich nie selbst. „Automatisch“ ist ab Werk aus: Wer Veröffentlichungen im Repo anlegen darf, steuert damit den Cluster.
+- **Aktualisierung** (`server/update.js`): liest die neueste GitHub-Veröffentlichung und tauscht nur das eigene Image. Ändert sich sonst etwas am Manifest, verlangt die App den Installer, Rechte gibt sie sich nie selbst. „Automatisch“ ist auf Wunsch des Nutzers ab Werk an (abschaltbar): Wer Veröffentlichungen im Repo anlegen darf, steuert damit den Cluster.
 - **Kataloge** (`web/js/catalog.js`, `server/catalog.js`): VM-Systeme und ISOs mit Mindestwerten, Apps. Wechselnde Dateinamen werden beim Anlegen beim Hersteller ermittelt. Windows bleibt ohne automatischen Download.
-- **Systemzeichen:** eigene Kürzel mit Farbe. Der Nutzer wünscht Logos mit Markenhinweis: Der Hinweis ist unten rechts, Logo-Dateien kann er selbst unter `web/logos/` ablegen.
+- **Logos:** auf Wunsch des Nutzers aus der Bibliothek Simple Icons (CC0, Marken bleiben bei den Inhabern), Windows fehlt dort und zeigt ein Kürzel. Rechtehinweis unter „Info & Rechtliches“.
 - **Noch nicht geprüft:** Aktualisierung in einem echten Cluster, Start der neuen Abbilder, ISO-Ermittlung gegen die echten Listen, die Apps aus dem Katalog (manche brauchen unter den Sicherheitsregeln des Clusters eigene Einstellungen).
 
 ## Fehler 406 bei Konsole und VM-Aktionen (31.12.2026, Version 0.7.1)

@@ -72,7 +72,7 @@ before(async () => {
   await new Promise(r => front.listen(FRONT, r)); procs.push({ kill: () => { front.close(); front.closeAllConnections(); } });
 
   const token = kubectl(['-n', 'talos-virt-manager', 'create', 'token', 'talosvirtmanager']).trim();
-  app = spawn(process.execPath, ['server/index.js'], { cwd: new URL('..', import.meta.url), env: { PATH: process.env.PATH, KUBE_SERVER: `http://127.0.0.1:${FRONT}`, KUBE_TOKEN: token, POD_NAMESPACE: 'talos-virt-manager', PORT: APP, TALOSCONFIG: f('talosconfig'), TALOSCTL: new URL('./fixtures/talosctl.mjs', import.meta.url).pathname } });
+  app = spawn(process.execPath, ['server/index.js'], { cwd: new URL('..', import.meta.url), env: { UPDATE_AUTO: '0', PATH: process.env.PATH, KUBE_SERVER: `http://127.0.0.1:${FRONT}`, KUBE_TOKEN: token, POD_NAMESPACE: 'talos-virt-manager', PORT: APP, TALOSCONFIG: f('talosconfig'), TALOSCTL: new URL('./fixtures/talosctl.mjs', import.meta.url).pathname } });
   app.stdout.on('data', d => { output += d; }); app.stderr.on('data', d => { output += d; }); procs.push(app);
   for (let i = 0; !output.includes('"ready"'); i++) { if (i > 60) throw new Error(output); await sleep(250); }
 }, { timeout: 120_000 });
