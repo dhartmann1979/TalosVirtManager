@@ -10,6 +10,7 @@ NS=talos-virt-manager
 YES=0 KUBEVIRT=1 STORAGE=1 METRICS=1 TALOS=1 RESTART=ask UNINSTALL=0 CHECK=0
 DHCP=0
 INGRESS=0
+WITH_LONGHORN=0
 
 # Geprüfte Versionen. Jede Datei wird vor dem Anwenden mit ihrer Prüfsumme verglichen.
 KV="$GH/kubevirt/kubevirt/releases/download/v1.10.0"
@@ -26,6 +27,7 @@ Optionen:
   --yes             ohne Rückfrage installieren (Nodes werden dabei nicht neu gestartet)
   --restart-nodes   Nodes nacheinander neu starten, wenn Longhorn Systemerweiterungen braucht
   --no-kubevirt     KubeVirt und CDI nicht installieren
+  --longhorn        Longhorn zusätzlich zu vorhandenem Speicher installieren (für Backups)
   --no-storage      Longhorn und Snapshots nicht installieren
   --no-metrics      Messwerte (metrics-server) nicht installieren
   --ingress         Webadressen für Apps einrichten (Traefik auf Port 80 und 443 jedes Nodes)
@@ -173,6 +175,7 @@ main() {
       --restart-nodes) RESTART=1 ;;
       --dhcp) DHCP=1 ;;
       --ingress) INGRESS=1 ;;
+      --longhorn) WITH_LONGHORN=1 ;;
       --no-kubevirt) KUBEVIRT=0 ;;
       --no-storage) STORAGE=0 ;;
       --no-metrics) METRICS=0 ;;
@@ -204,6 +207,8 @@ main() {
   has crd datavolumes.cdi.kubevirt.io && has_cdi=1
   [ -n "$(kubectl get storageclass -o name 2>/dev/null)" ] && has_storage=1
   has crd volumesnapshots.snapshot.storage.k8s.io && has_snap=1
+  local has_longhorn=0
+  has crd volumes.longhorn.io && has_longhorn=1
   has apiservice v1beta1.metrics.k8s.io && has_metrics=1
   local has_dhcp=0 DO_DHCP=0
   has -n kube-system daemonset kube-vip-dhcp && has_dhcp=1
@@ -212,6 +217,7 @@ main() {
   # Was freiwillig ist, fragt der Installer ab, statt dass man sich Zusätze merken muss.
   if [ "$CHECK$YES" = 00 ]; then
     if [ "$has_ingress$INGRESS" = 00 ] && confirm "Apps unter Namen statt IP und Port erreichbar machen (Ingress mit Traefik)?"; then INGRESS=1; fi
+    if [ "$has_storage$has_longhorn$STORAGE$WITH_LONGHORN" = 1010 ] && confirm "Backups brauchen Longhorn. Soll es zusätzlich zum vorhandenen Speicher installiert werden?"; then WITH_LONGHORN=1; fi
     if [ "$has_dhcp$DHCP" = 00 ] && confirm "Sollen Apps mit „Eigene Adresse“ ihre IP per DHCP vom Router holen (kube-vip)?"; then DHCP=1; fi
   fi
   if [ "$DHCP" = 1 ] && [ "$has_dhcp" = 0 ]; then DO_DHCP=1; fi
@@ -240,7 +246,7 @@ main() {
   fi
   # Longhorn und Messwerte brauchen Änderungen an den Nodes, die nur mit Talos-API gehen.
   DO_STORAGE=0 DO_METRICS=0
-  if [ "$STORAGE" = 1 ] && [ "$has_storage" = 0 ] && [ "$TALOS_OK" = 1 ]; then DO_STORAGE=1; fi
+  if [ "$STORAGE" = 1 ] && [ "$has_longhorn" = 0 ] && [ "$TALOS_OK" = 1 ] && { [ "$has_storage" = 0 ] || [ "$WITH_LONGHORN" = 1 ]; }; then DO_STORAGE=1; fi
   if [ "$METRICS" = 1 ] && [ "$has_metrics" = 0 ] && [ "$TALOS_OK" = 1 ]; then DO_METRICS=1; fi
 
   if [ "$CHECK" = 1 ]; then
@@ -250,6 +256,7 @@ main() {
     state "$has_cdi" "CDI"
     state "$has_storage" "Speicherklasse"
     state "$has_snap" "Snapshots"
+    state "$has_longhorn" "Longhorn (für Backups, --longhorn)"
     state "$has_metrics" "Messwerte (metrics-server)"
     state "$has_ingress" "Webadressen (Ingress, freiwillig, --ingress)"
     state "$has_dhcp" "Eigene IP per DHCP (freiwillig, --dhcp)"
@@ -265,8 +272,10 @@ main() {
     if [ "$has_kubevirt" = 1 ]; then note "KubeVirt ist schon da und bleibt in seiner Version"; [ "$ADD_GATE" = 0 ] || note "KubeVirt-Funktion „Sidecar“ einschalten, für die Zwischenablage in der Konsole"; else note "KubeVirt 1.10.0 für virtuelle Maschinen"; fi
     if [ "$has_cdi" = 1 ]; then note "CDI ist schon da und bleibt unverändert"; else note "CDI 1.67.0 zum Laden von Betriebssystem-Abbildern"; fi
   fi
-  if [ "$has_storage" = 1 ]; then note "Speicher ist schon eingerichtet und bleibt unverändert"
+  if [ "$DO_STORAGE" = 1 ] && [ "$has_storage" = 1 ]; then note "Longhorn 1.13.1 zusätzlich zum vorhandenen Speicher, dazu Snapshots. Vorhandene Volumes bleiben, wo sie sind."
   elif [ "$DO_STORAGE" = 1 ]; then note "Longhorn 1.13.1 als Speicher für VMs und Apps, dazu Snapshots"
+  elif [ "$WITH_LONGHORN" = 1 ] && [ "$has_longhorn" = 0 ]; then note "Longhorn wird übersprungen: Es braucht Zugriff auf die Talos-API"
+  elif [ "$has_storage" = 1 ]; then note "Speicher ist schon eingerichtet und bleibt unverändert"
   elif [ "$STORAGE" = 1 ]; then note "Speicher wird übersprungen: Longhorn braucht Zugriff auf die Talos-API"; fi
   [ "$DO_METRICS" = 0 ] || note "metrics-server 0.9.2 mit geprüften Zertifikaten für die Auslastung der Nodes"
   [ "$DO_INGRESS" = 0 ] || note "Traefik 3.8.3 für Webadressen, auf Port 80 und 443 jedes Nodes"
@@ -353,6 +362,12 @@ Y
     sed -e "s/numberOfReplicas: \"3\"/numberOfReplicas: \"$COPIES\"/" \
         -e 's|^    priority-class: "longhorn-critical"$|&\n    default-data-path: /var/mnt/longhorn|' "$TMP/longhorn.yaml" > "$TMP/longhorn-angepasst.yaml"
     [ "$(grep -c 'default-data-path: /var/mnt/longhorn' "$TMP/longhorn-angepasst.yaml")" = 1 ] || die "Longhorn ließ sich nicht anpassen."
+    # Gibt es schon eine Standard-Speicherklasse, bleibt sie es. Zwei davon wären Zufall.
+    local defaults; defaults=$(kubectl get storageclass -o jsonpath='{range .items[*]}{.metadata.annotations.storageclass\.kubernetes\.io/is-default-class}{"\n"}{end}')
+    if grep -qx true <<<"$defaults"; then
+      sed 's|storageclass.kubernetes.io/is-default-class: "true"|storageclass.kubernetes.io/is-default-class: "false"|' "$TMP/longhorn-angepasst.yaml" > "$TMP/longhorn-neben.yaml"
+      mv "$TMP/longhorn-neben.yaml" "$TMP/longhorn-angepasst.yaml"
+    fi
     kubectl create namespace longhorn-system --dry-run=client -o yaml | kubectl apply -f -
     kubectl label namespace longhorn-system --overwrite pod-security.kubernetes.io/enforce=privileged
     apply longhorn-angepasst.yaml

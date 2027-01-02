@@ -125,7 +125,7 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.10.0', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.10.1', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
 const EXT = [{ id: 'tvm-ext-apps-medien', kind: 'nfs', ns: 'apps', name: 'medien', size: 2000 * 2 ** 30, use: 'app', phase: 'Bound', source: 'nas.example.com:/volume1/medien', usedBy: [] }];
 function storageCall(method, p, b) {
   if (p[1] === 'initiators') return { nodes: S.nodes.map((n, i) => ({ name: n.name, iqn: `iqn.2005-03.org.open-iscsi:${n.name}`, ready: i < 2 })) };

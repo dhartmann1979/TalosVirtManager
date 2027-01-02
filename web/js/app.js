@@ -213,7 +213,7 @@ const VIEWS = {
     render() {
       if (!B) return h`<div class="stage"><p class="soft">Backups werden gelesen …</p></div>`;
       if (B.failed) return h`<p class="note bad">Die Backups lassen sich gerade nicht lesen: ${B.failed}</p>`;
-      if (!B.longhorn) return empty('Backups brauchen Longhorn', 'Longhorn überträgt die Festplatten auf dein NAS oder in den S3-Speicher. Der Installer richtet es ein, wenn es noch keinen Speicher im Cluster gibt.', h`<a class="btn main" href="#einstellungen">Zu den Einstellungen</a>`);
+      if (!B.longhorn) return h`<section class="update"><h2>Backups brauchen Longhorn</h2><p>${needLonghorn()}</p>${copyCmd(longhornCmd())}<p class="soft small">${afterLonghorn}</p></section>`;
       const t = B.target; if (!t.url) return empty('Noch kein Ziel für Backups', 'Sichere VMs und Volumes auf ein NAS in deinem Netz oder in einen S3-Speicher. Nach einem Ausfall stellst du sie von dort wieder her, auch auf einem neuen Cluster.', btn('bkTarget', 'Ziel einrichten', { cls: 'main' }));
       const can = B.items.filter(i => i.exists && !i.reason), ok = can.filter(good).length, open2 = can.length - ok, list = B.items.filter(i => match(i.name, i.ns, bkStatus(i)[1])).sort((a, b) => b.exists - a.exists || (a.kind > b.kind) - (a.kind < b.kind) || a.name.localeCompare(b.name)), jobs = recentJobs().filter(j => /^(Backup|Wiederherstellung)$/.test(j.title));
       return h`<div class="stage bk"><div class="top"><h2 class="big">${!t.ready ? t.synced || t.error ? 'Das Backup-Ziel antwortet nicht' : 'Das Backup-Ziel wird geprüft' : !can.length ? 'Noch nichts zu sichern' : open2 === 0 ? 'Alles ist gesichert' : open2 === 1 ? 'Eins ist noch ohne Backup' : `${open2} sind noch ohne Backup`}</h2>
@@ -275,13 +275,17 @@ function storageSettings() {
 function backupSettings() {
   if (!B) { loadBackup(); return h`<p class="soft">Backups werden gelesen …</p>`; }
   if (B.failed) return h`<p class="note bad">${B.failed}</p>`;
-  if (!B.longhorn) return h`<p class="note">Backups brauchen Longhorn. Der Installer richtet es ein, wenn es noch keinen Speicher im Cluster gibt.</p>${copyCmd(INSTALL)}`;
+  if (!B.longhorn) return h`<section class="update"><h2>Longhorn fehlt</h2><p>${needLonghorn()}</p>${copyCmd(longhornCmd())}<p class="soft small">${afterLonghorn}</p></section>`;
   const t = B.target, can = B.items.filter(i => i.exists && !i.reason);
   return h`<section class="update"><h2>Ziel</h2><p>${!t.url ? 'Noch kein Ziel. Ein NAS (NFS oder SMB) oder ein S3-Speicher.' : h`${KIND[t.kind] || 'Ziel'}: <b>${where(t.url)}</b>`}</p>
       ${t.url && h`<p>${status(t.ready ? ['ok', 'Erreichbar'] : t.synced || t.error ? ['bad', 'Nicht erreichbar'] : ['busy', 'Wird geprüft'])}</p>`}${t.url && !t.ready && t.error && h`<p class="note bad">${bkHint(t.error)}</p><p class="soft small">Meldung: ${t.error}</p>`}
       <div class="row">${btn('bkTarget', t.url ? 'Ziel ändern' : 'Ziel einrichten', { cls: t.url ? '' : 'main' })}${t.url && btn('bkSync', 'Verbindung erneut prüfen')}</div></section>
     <section class="update"><h2>Zeitplan</h2><p>${B.plan?.on ? `${planText(B.plan)}. Je VM oder Volume bleiben ${B.plan.keep} Stände.` : 'Aus. Backups laufen nur, wenn du sie startest.'}</p>${B.plan?.on && h`<p class="soft small">${can.filter(i => i.planned).length} von ${can.length} sind dabei.</p>`}<div class="row">${btn('bkPlan', 'Zeitplan ändern', { off: !t.url })}</div></section>`;
 }
+// Mit fremdem Speicher installiert der Installer Longhorn nur auf ausdrücklichen Wunsch.
+const longhornCmd = () => (S.setup.storage ? `${INSTALL} -s -- --longhorn` : INSTALL);
+const needLonghorn = () => `${S.setup.storage ? `Dein Cluster nutzt bisher ${S.classes.map(c => c.name).join(', ')}. Damit lassen sich keine Backups erstellen. ` : ''}Longhorn überträgt die Festplatten auf dein NAS oder in den S3-Speicher. Dieser Befehl ${S.setup.storage ? 'installiert es zusätzlich, der vorhandene Speicher bleibt' : 'richtet es ein'}:`;
+const afterLonghorn = 'Danach unter „Prüfen“ die Nodes vorbereiten. Ein Node startet dabei einmal neu. Gesichert werden nur Festplatten, die in Longhorn liegen, also neue VMs und Volumes mit dieser Speicherklasse.';
 /** Häufige Meldungen von Longhorn in Klartext. */
 const bkHint = m => /permission denied|access denied/i.test(m) ? 'Das NAS verweigert den Zugriff. Prüfe, ob alle Node-Adressen schreiben dürfen.'
   : /logon|STATUS_ACCESS|error\(13\)/i.test(m) ? 'Benutzername oder Passwort wird abgelehnt.'
@@ -322,7 +326,8 @@ function checks() {
     ...(R?.nodes?.length ? [{ group: 'Nodes', title: 'Nodes vorbereitet', need: true, ok: R.nodes.every(n => !n.config && !n.restart && !n.error), good: 'Alle Nodes haben, was Speicher und Messwerte brauchen.', busy: R.rollout?.state === 'running', text: prepText(), html: prepButtons() }] : []),
     { group: 'Speicher und Backup', title: 'Snapshots', ok: s.snapshots && s.snapshotClass, good: 'VMs lassen sich sichern und zurücksetzen.', text: 'Braucht einen Speicher, der Snapshots kann. Mit Longhorn aus dem Installer ist das dabei.' },
     { group: 'Komfort', install: true, title: 'Messwerte', ok: s.metrics, good: 'Auslastung der Nodes wird gemessen.', text: 'Ohne metrics-server zeigt die Oberfläche statt der Auslastung die reservierten Mengen. Der Installer richtet ihn ein.', cmd: INSTALL },
-    { group: 'Speicher und Backup', title: 'Backup-Ziel', ok: Boolean(B?.target?.url && B.target.ready), good: 'Backups sind möglich.', text: B?.target?.url ? `Das Ziel ist nicht erreichbar. ${B.target.error || ''}` : 'Noch kein Ziel eingerichtet. Ohne Backup sind Daten bei einem Ausfall weg.', html: h`<a class="btn" href="#backup">Zu den Backups</a>` },
+    ...(B && !B.failed && !B.longhorn && s.storage ? [{ group: 'Speicher und Backup', title: 'Longhorn für Backups', ok: false, text: 'Mit dem jetzigen Speicher gibt es keine Backups. Dieser Befehl installiert Longhorn zusätzlich:', cmd: longhornCmd() }] : [
+    { group: 'Speicher und Backup', title: 'Backup-Ziel', ok: Boolean(B?.target?.url && B.target.ready), good: 'Backups sind möglich.', text: B?.target?.url ? `Das Ziel ist nicht erreichbar. ${B.target.error || ''}` : 'Noch kein Ziel eingerichtet. Ohne Backup sind Daten bei einem Ausfall weg.', html: h`<a class="btn" href="#backup">Zu den Backups</a>` }]),
     ...(B?.target?.url ? [{ group: 'Speicher und Backup', title: 'Automatisches Backup', ok: Boolean(B.plan?.on), good: 'Läuft nach Zeitplan.', text: 'Ohne Zeitplan entstehen Backups nur von Hand.', html: h`<a class="btn" href="#backup">Zum Backup</a>` }] : []),
     { group: 'Netzwerk', title: 'Internetzugang', ok: Boolean(N?.hosts) && !down.length, busy: !N, need: Boolean(down.length), good: 'Alle Quellen für Downloads und Updates sind erreichbar.', text: !N ? 'Wird geprüft …' : N.failed ? N.failed : `Nicht erreichbar: ${down.join(', ')}. Prüfe DNS, Firewall und Proxy.` },
     { group: 'Netzwerk', title: 'Eigene IP per DHCP', ok: Boolean(s.dhcp), good: 'Apps mit „Eigene Adresse“ bekommen ihre IP vom Router.', text: 'Ohne diesen Zusatz braucht „Eigene Adresse“ einen eigenen Load Balancer. Dieser Befehl richtet die Vergabe per DHCP ein:', cmd: `${INSTALL} -s -- --dhcp` },

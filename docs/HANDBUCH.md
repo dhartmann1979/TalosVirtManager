@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.10.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.10.1. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -515,6 +515,16 @@ Willst du erst nachsehen, wähle **Als neues Volume**. Dann bleibt das bisherige
 Bewahre die Angaben zum Ziel deshalb **außerhalb des Clusters** auf, am besten in einem Passwortmanager.
 
 > Ein Backup zählt erst, wenn das Zurückspielen geklappt hat. Stelle ab und zu eine VM als Kopie wieder her und lösche sie danach.
+
+### Backups brauchen Longhorn
+
+Gesichert werden nur Festplatten, die in Longhorn liegen. Nutzt dein Cluster schon einen anderen Speicher, installierst du Longhorn zusätzlich:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/dhartmann1979/TalosVirtManager/main/install.sh | bash -s -- --longhorn
+```
+
+Der vorhandene Speicher und seine Daten bleiben. Danach bereitest du unter **Einstellungen → Prüfen** die Nodes vor, dabei startet jeder Node einmal neu. Neue VMs liegen dann in Longhorn. Vorhandene Festplatten ziehen nicht von selbst um.
 
 ### Backup-Ziel einrichten
 
