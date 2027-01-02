@@ -238,8 +238,8 @@ const VIEWS = {
   },
   einstellungen: {
     title: 'Einstellungen', icon: 'setup', nosearch: true, count: () => setupOpen() || '',
-    tools: () => h`<div class="seg" role="group" aria-label="Bereich">${[['pruefen', 'Prüfen'], ['module', 'Module'], ['updates', 'Updates'], ['konto', 'Konto']].map(([k, t]) => h`<button data-act="setupTab" data-id="${k}" aria-pressed="${setupTab === k}">${t}</button>`)}</div>`,
-    render: () => setupTab === 'updates' ? updatesView() : setupTab === 'module' ? modulesView() : setupTab === 'konto' ? h`<section><h2>Konto</h2><div class="row">${btn('password', 'Passwort ändern')}</div></section><p class="soft small">Kubernetes ${S.version}</p>` : checksView(),
+    tools: () => h`<div class="seg" role="group" aria-label="Bereich">${[['pruefen', 'Prüfen'], ['backup', 'Backup'], ['speicher', 'Speicher'], ['module', 'Module'], ['updates', 'Updates'], ['konto', 'Konto']].map(([k, t]) => h`<button data-act="setupTab" data-id="${k}" aria-pressed="${setupTab === k}">${t}</button>`)}</div>`,
+    render: () => setupTab === 'backup' ? backupSettings() : setupTab === 'speicher' ? storageSettings() : setupTab === 'updates' ? updatesView() : setupTab === 'module' ? modulesView() : setupTab === 'konto' ? h`<section><h2>Konto</h2><div class="row">${btn('password', 'Passwort ändern')}</div></section><p class="soft small">Kubernetes ${S.version}</p>` : checksView(),
   },
 };
 const copyCmd = cmd => h`<div class="cmd"><pre class="out">${cmd}</pre><button class="btn" data-copy="${cmd}">Kopieren</button></div>`;
@@ -257,6 +257,36 @@ function updatesView() {
     <section class="update"><h2>Talos auf den Nodes</h2>${!S.setup.talosReady ? h`<p class="note">Dafür braucht die Oberfläche Zugriff auf die Talos-API, siehe „Prüfen“.</p>` : !T ? h`<p class="soft">Versionen werden abgefragt …</p>` : T.failed ? h`<p class="note bad">${T.failed}</p>` : h`<p>Neueste Version: <b>${T.latest || 'unbekannt'}</b>. Aktualisiere einen Node nach dem anderen und je Schritt höchstens eine Nebenversion.</p><ul class="list">${T.nodes.map(n => h`<li><div><b>${n.name}</b><br><span class="soft small">Installiert: ${n.version || 'unbekannt'}</span>${n.modules && h`<br><span class="soft small">Module: ${n.modules.join(', ') || 'keine'}</span>`}</div>${n.target ? h`<button class="btn main" data-act="talosUp" data-id="${n.name}/${n.target}" ${busy ? h`disabled` : ''}>Auf ${n.target} aktualisieren</button>` : status(['ok', 'Aktuell'])}</li>`)}</ul>`}<div class="row">${btn('talosCheck', 'Nach Talos-Versionen suchen')}</div></section>
     <section class="update"><h2>Apps</h2>${!A ? h`<p class="soft">Apps werden geprüft …</p>` : A.failed ? h`<p class="note bad">${A.failed}</p>` : !A.apps.length ? h`<p class="soft">Noch keine App.</p>` : h`<p>${newer.length ? `${newer.length === 1 ? 'Eine App hat' : `${newer.length} Apps haben`} eine neuere Version. Sichere vorher die Daten, vor allem bei Datenbanken.` : 'Keine neuere Version gefunden.'}</p><ul class="list">${A.apps.map(a => h`<li><div><b>${a.name}</b><br><span class="soft small">${a.containers.map(c => c.image).join(', ')}</span></div>${a.state === 'newer' ? h`<button class="btn main" data-act="appUp" data-id="${a.kind}/${a.ns}/${a.name}">Aktualisieren</button>` : status(a.state === 'current' ? ['ok', 'Aktuell'] : ['off', 'Nicht prüfbar'])}</li>`)}</ul>`}<div class="row">${btn('appCheck', 'Nach App-Updates suchen')}</div></section>`;
 }
+let X = null;
+async function loadStorage() {
+  if (vBusy.x) return;
+  vBusy.x = true;
+  try { const [a, b] = await Promise.all([api('GET', '/storage'), api('GET', '/storage/initiators').catch(() => ({ nodes: [] }))]); X = { ...a, ...b, at: Date.now() }; } catch (e) { X = { failed: e.message, items: [], nodes: [], at: Date.now() }; } finally { vBusy.x = false; draw(); }
+}
+function storageSettings() {
+  if (!X || Date.now() - X.at > 10_000) loadStorage();
+  if (!X) return h`<p class="soft">Speicher wird gelesen …</p>`;
+  return h`${X.failed && h`<p class="note bad">${X.failed}</p>`}
+    <section class="update"><h2>Externer Speicher</h2><p>Laufwerke und Ordner von deinem NAS. Beim Trennen bleiben die Daten dort erhalten.</p>
+    ${X.items.length ? h`<ul class="list">${X.items.map(i => h`<li><div><b>${i.name}</b> <span class="soft small">${i.kind === 'iscsi' ? 'iSCSI' : 'NFS'}, ${i.use === 'vm' ? 'für VMs' : 'für Apps'}, ${i.ns}, ${bytes(i.size)}</span><br><span class="soft small">${i.source}</span>${i.usedBy.length > 0 && h`<br><span class="small">Verwendet von ${i.usedBy.join(', ')}</span>`}</div><button class="btn bad" data-act="storageDel" data-id="${i.id}" ${i.usedBy.length ? h`disabled` : ''}>Trennen</button></li>`)}</ul>` : h`<p class="soft">Noch nichts verbunden.</p>`}
+    <div class="row" style="margin-top:12px">${btn('addIscsi', 'iSCSI verbinden', { ic: 'plus' })}${btn('addNfs', 'NFS-Freigabe verbinden', { ic: 'plus' })}</div></section>
+    <section class="update"><h2>iSCSI auf den Nodes</h2>${!S.setup.talosReady ? h`<p class="note">Kennungen und Module liest die Oberfläche über die Talos-API, siehe „Prüfen“.</p>` : h`<p>Trage diese Kennungen am NAS beim iSCSI-Ziel als erlaubte Initiatoren ein.</p><ul class="list">${X.nodes.map(n => h`<li><div><b>${n.name}</b><br><span class="soft small">${n.iqn || 'Kennung nicht lesbar'}</span>${n.ready === false && h`<br><span class="err small">Modul iscsi-tools fehlt</span>`}</div><div class="row" style="flex:none">${n.iqn && h`<button class="btn" data-copy="${n.iqn}">Kopieren</button>`}${n.ready === false && h`<button class="btn main" data-act="modules" data-id="${n.name}">Module</button>`}</div></li>`)}</ul>`}</section>`;
+}
+function backupSettings() {
+  if (!B) { loadBackup(); return h`<p class="soft">Backups werden gelesen …</p>`; }
+  if (B.failed) return h`<p class="note bad">${B.failed}</p>`;
+  if (!B.longhorn) return h`<p class="note">Backups brauchen Longhorn. Der Installer richtet es ein, wenn es noch keinen Speicher im Cluster gibt.</p>${copyCmd(INSTALL)}`;
+  const t = B.target, can = B.items.filter(i => i.exists && !i.reason);
+  return h`<section class="update"><h2>Ziel</h2><p>${!t.url ? 'Noch kein Ziel. Ein NAS (NFS oder SMB) oder ein S3-Speicher.' : h`${KIND[t.kind] || 'Ziel'}: <b>${where(t.url)}</b>`}</p>
+      ${t.url && h`<p>${status(t.ready ? ['ok', 'Erreichbar'] : t.synced || t.error ? ['bad', 'Nicht erreichbar'] : ['busy', 'Wird geprüft'])}</p>`}${t.url && !t.ready && t.error && h`<p class="note bad">${bkHint(t.error)}</p><p class="soft small">Meldung: ${t.error}</p>`}
+      <div class="row">${btn('bkTarget', t.url ? 'Ziel ändern' : 'Ziel einrichten', { cls: t.url ? '' : 'main' })}${t.url && btn('bkSync', 'Verbindung erneut prüfen')}</div></section>
+    <section class="update"><h2>Zeitplan</h2><p>${B.plan?.on ? `${planText(B.plan)}. Je VM oder Volume bleiben ${B.plan.keep} Stände.` : 'Aus. Backups laufen nur, wenn du sie startest.'}</p>${B.plan?.on && h`<p class="soft small">${can.filter(i => i.planned).length} von ${can.length} sind dabei.</p>`}<div class="row">${btn('bkPlan', 'Zeitplan ändern', { off: !t.url })}</div></section>`;
+}
+/** Häufige Meldungen von Longhorn in Klartext. */
+const bkHint = m => /permission denied|access denied/i.test(m) ? 'Das NAS verweigert den Zugriff. Prüfe, ob alle Node-Adressen schreiben dürfen.'
+  : /logon|STATUS_ACCESS|error\(13\)/i.test(m) ? 'Benutzername oder Passwort wird abgelehnt.'
+  : /timed? ?out|no route|unreachable|refused/i.test(m) ? 'Das Ziel antwortet nicht. Prüfe Adresse, Firewall und ob der Dienst eingeschaltet ist.'
+  : /no such file|not exist|bad share|NoSuchBucket/i.test(m) ? 'Diesen Pfad, diese Freigabe oder diesen Bucket gibt es nicht.' : 'Longhorn kann das Ziel nicht verwenden.';
 let setupTab = 'pruefen', T = null, A = null, N = null, vBusy = {};
 /** Optionale Talos-Module je Node. Was hier installiert ist, nimmt jedes Talos-Update mit. */
 function modulesView() {
@@ -293,6 +323,7 @@ function checks() {
     { group: 'Speicher und Backup', title: 'Snapshots', ok: s.snapshots && s.snapshotClass, good: 'VMs lassen sich sichern und zurücksetzen.', text: 'Braucht einen Speicher, der Snapshots kann. Mit Longhorn aus dem Installer ist das dabei.' },
     { group: 'Komfort', install: true, title: 'Messwerte', ok: s.metrics, good: 'Auslastung der Nodes wird gemessen.', text: 'Ohne metrics-server zeigt die Oberfläche statt der Auslastung die reservierten Mengen. Der Installer richtet ihn ein.', cmd: INSTALL },
     { group: 'Speicher und Backup', title: 'Backup-Ziel', ok: Boolean(B?.target?.url && B.target.ready), good: 'Backups sind möglich.', text: B?.target?.url ? `Das Ziel ist nicht erreichbar. ${B.target.error || ''}` : 'Noch kein Ziel eingerichtet. Ohne Backup sind Daten bei einem Ausfall weg.', html: h`<a class="btn" href="#backup">Zu den Backups</a>` },
+    ...(B?.target?.url ? [{ group: 'Speicher und Backup', title: 'Automatisches Backup', ok: Boolean(B.plan?.on), good: 'Läuft nach Zeitplan.', text: 'Ohne Zeitplan entstehen Backups nur von Hand.', html: h`<a class="btn" href="#backup">Zum Backup</a>` }] : []),
     { group: 'Netzwerk', title: 'Internetzugang', ok: Boolean(N?.hosts) && !down.length, busy: !N, need: Boolean(down.length), good: 'Alle Quellen für Downloads und Updates sind erreichbar.', text: !N ? 'Wird geprüft …' : N.failed ? N.failed : `Nicht erreichbar: ${down.join(', ')}. Prüfe DNS, Firewall und Proxy.` },
     { group: 'Netzwerk', title: 'Eigene IP per DHCP', ok: Boolean(s.dhcp), good: 'Apps mit „Eigene Adresse“ bekommen ihre IP vom Router.', text: 'Ohne diesen Zusatz braucht „Eigene Adresse“ einen eigenen Load Balancer. Dieser Befehl richtet die Vergabe per DHCP ein:', cmd: `${INSTALL} -s -- --dhcp` },
     { group: 'Netzwerk', title: 'Webadressen (Ingress)', ok: S.ingressClasses.length > 0, good: `Vorhanden: ${S.ingressClasses.join(', ')}.`, text: 'Ohne Ingress-Controller sind Apps nur über Port oder eigene Adresse erreichbar, nicht unter einem Namen. Dieser Befehl richtet Traefik ein:', cmd: `${INSTALL} -s -- --ingress` },
@@ -342,7 +373,7 @@ const DETAIL = {
       ${facts([['System', v.os || 'Unbekannt'], ['Größe', `${v.cores} ${v.cores === 1 ? 'Kern' : 'Kerne'}, ${bytes(v.memory)}`], ['Node', v.node], ['Adresse', v.ip], ['Zwischenablage', v.clipboard ? on && !v.clipboardActive ? 'Aktiv nach dem Neustart' : 'Wird abgeglichen' : 'Nicht eingerichtet'], ['CPU genutzt', v.use && meter({ used: v.use.cpu, total: v.cores }, `${num(v.use.cpu)} von ${num(v.cores)} Kernen`)], ['Speicher genutzt', v.use && meter({ used: v.use.mem, total: v.memory }, `${bytes(v.use.mem)} von ${bytes(v.memory)}`)], ['Gast-Agent', on ? v.agent ? 'Verbunden' : 'Nicht verbunden' : undefined], ['Angelegt', ago(v.created)]])}
       <div class="row">${btn('resize', 'Größe ändern')}${btn('clipboard', 'Zwischenablage')}${on && btn('migrate', 'Auf anderen Node umziehen', { off: !v.migratable || v.migrating || S.nodes.length < 2, title: v.migratable ? '' : v.migrateReason || 'Diese VM kann nicht im laufenden Betrieb umziehen.' })}</div>
       ${on && !v.migratable && h`<p class="soft small">Umzug im laufenden Betrieb geht nur, wenn alle Festplatten auf mehreren Nodes gleichzeitig nutzbar sind.</p>`}
-      <section><h2>Festplatten</h2><ul class="list">${v.disks.map(d => h`<li><div><b>${d.claim}</b><br><span class="soft small">${bytes(d.size)}${d.progress !== undefined && d.phase !== 'Succeeded' ? `, Abbild lädt: ${Math.round(d.progress)} %` : ''}</span></div></li>`)}</ul></section>
+      <section><h2>Festplatten</h2><ul class="list">${v.disks.map(d => h`<li><div><b>${d.claim}</b><br><span class="soft small">${d.iso ? 'ISO, ' : ''}${bytes(d.size)}${d.progress !== undefined && d.phase !== 'Succeeded' ? `, Abbild lädt: ${Math.round(d.progress)} %` : ''}</span></div>${d.name !== 'system' && h`<button class="btn" data-act="diskDel" data-id="${d.name}">${d.iso ? 'Auswerfen' : 'Trennen'}</button>`}</li>`)}</ul><div class="row" style="margin-top:12px">${btn('diskAdd', 'Festplatte hinzufügen', { ic: 'plus' })}</div></section>
       ${S.setup.snapshots && h`<section><h2>Snapshots</h2>${v.snapshots.length ? h`<ul class="list">${v.snapshots.map(s => h`<li><div><b>${s.name}</b><br>${s.error ? h`<span class="err small">${s.error}</span>` : h`<span class="soft small">${s.ready ? ago(s.created) : 'Wird erstellt'}</span>`}</div><button class="btn" data-act="restore" data-id="${s.name}" ${!off || !s.ready ? h`disabled title="Dafür muss die VM ausgeschaltet sein"` : ''}>Zurücksetzen</button><button class="btn icon bad" data-act="delSnap" data-id="${s.name}" aria-label="Snapshot ${s.name} löschen">${icon('x')}</button></li>`)}</ul>` : h`<p class="soft">Noch kein Snapshot.</p>`}<p style="margin-top:12px">${btn('snapshot', 'Snapshot anlegen')}</p></section>`}
       ${S.setup.longhorn && B?.longhorn && (() => { const i = B.items.find(x => x.kind === 'vm' && x.ns === v.ns && x.name === v.name), g = i && good(i); return h`<section><h2>Backup</h2><p class="soft">${!B.target.url ? h`Noch kein Ziel eingerichtet. <a href="#backup">Backup einrichten</a>` : !i ? 'Wird gleich angezeigt.' : g ? `Zuletzt ${ago(g.at)} auf ${KIND[B.target.kind] || 'das Ziel'} gesichert.` : i.reason || 'Noch kein Backup.'}</p>${B.target.url && i && h`<p style="margin-top:12px"><button class="btn" data-open="${open('backup', i)}">Backups ansehen</button></p>`}</section>`; })()}
       <div class="row">${btn('yaml', 'YAML anzeigen')}${btn('delVm', 'VM löschen', { cls: 'bad' })}</div>`];
@@ -515,6 +546,10 @@ const ACT = {
   bulk: () => { const kind = $('bulk').value; if (!kind) throw new Error('Wähle zuerst eine Aktion.'); return runBulk(kind, S.vms.filter(v => picked.has(open('vm', v)))); },
   tiles: () => layout(true), rows: () => layout(false), show: (v, id) => openPanel(id),
   shareApp: a => F.newService(a),
+  addIscsi: () => F.addIscsi(), addNfs: () => F.addNfs(),
+  storageDel: (o, id) => confirm('Verbindung trennen?', 'Die Daten auf dem NAS bleiben erhalten.', 'Trennen', async () => { await act('DELETE', `/storage/${id}`, null, 'Getrennt'); X = null; draw(); }),
+  diskAdd: v => F.addVmDisk(v),
+  diskDel: (v, disk) => confirm('Datenträger trennen?', 'Er bleibt als Volume erhalten. Bei laufender VM gilt die Änderung nach dem Neustart.', 'Trennen', () => act('DELETE', `/vms/${v.ns}/${v.name}/disks/${disk}`, null, 'Getrennt')),
   addressAdd: a => F.addAddress(a),
   editService: s => F.editService(s),
   shareEdit: (a, name) => F.editService(S.services.find(s => s.ns === a.ns && s.name === name)),

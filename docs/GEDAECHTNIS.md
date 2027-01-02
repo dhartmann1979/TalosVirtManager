@@ -2,7 +2,7 @@
 
 Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 
-## Mehr Systeme und Apps, Leiste unten (02.01.2027, Version 0.9.7)
+## Mehr Systeme und Apps, Leiste unten (02.01.2027, Version 0.10.0)
 
 - **Leiste unten** (Wunsch): Zustand links, Arbeiten, Meldungen, Design, Konto und „Info & Rechtliches“ rechts. Oben bleibt nur die Suche.
 - **Windows** kommt als Testversion aus dem Microsoft Evaluation Center (Server 2025 und 2022, Windows 11 Enterprise, deutsch). Der Server liest den Link von der Seite, sonst gilt die hinterlegte Weiterleitung.
@@ -16,6 +16,7 @@ Neueste Einträge oben. Hier steht, was man aus dem Code allein nicht erkennt.
 - Die Seite heißt jetzt **Einstellungen**, mit Reiter **Module** (optionale Talos-Erweiterungen installieren, Entfernen fehlt noch).
 - **Live-Graphen** (web/js/graphs.js): Verlauf der letzten Stunde nur im Arbeitsspeicher des Servers (`/history`), nach Neustart leer.
 - **Eigene IP per DHCP:** `install.sh --dhcp` richtet kube-vip (`kube-vip-dhcp`, nur Klasse `kube-vip.io/kube-vip-class`) ein; Freigaben bekommen dann `loadbalancerIPs: 0.0.0.0`. Noch an keinem echten Netz erprobt.
+- **Externer Speicher** (`server/storage.js`): iSCSI und NFS als PersistentVolume (`tvm-ext-*`, Retain). Talos-Kubelet ruft iscsiadm des Moduls iscsi-tools auf. VMs: Festplatten anhängen und trennen. An keinem echten Cluster und NAS erprobt. Offen: VLAN-Netze (Multus), VM klonen, USB/PCI durchreichen, Multipath.
 - **Freigaben** lassen sich in den App-Details ändern (`POST /services/:ns/:name`). Der Installer fragt nach Ingress (Traefik, hostPort 80/443) und DHCP. Traefik darf wie üblich Secrets clusterweit lesen, die App selbst nicht. An keinem echten Cluster erprobt.
 - **Einstellungen** haben die Reiter Prüfen, Updates, Konto. Fehlendes installiert weiter der Installer (neu: `--check`), weil die Oberfläche sonst volle Administratorrechte bräuchte.
 - **Updates** (`server/versions.js`): Talos-Ziel aus den GitHub-Veröffentlichungen, je Schritt eine Nebenversion. Apps: Prüfsumme des Tags in der Registry gegen das laufende Image, Update schreibt `tag@sha256`. Registries im eigenen Netz werden nicht abgefragt.

@@ -31,6 +31,7 @@ export function parseServices(out) {
   });
 }
 export const services = async ip => parseServices((await run(['services', ...base(ip)])).out);
+export const read = async (ip, path) => (await run(['read', path, ...base(ip)])).out;
 export const dmesg = async ip => (await run(['dmesg', ...base(ip)])).out.split('\n').slice(-600).join('\n');
 
 const SECRET = /(key|token|secret|password|^auth|contents?|env)$/i;

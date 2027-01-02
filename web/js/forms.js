@@ -116,6 +116,28 @@ export const imageApp = a => form({
 export const newVolume = () => form({ title: 'Neues Volume', submit: 'Volume anlegen', body: h`${noStorage()}<div class="grid">${nameField('daten')}${spaces('apps')}${field('Größe in GB', 'size', { type: 'number', min: 1, value: 10 })}${classes()}</div>${shared('Die Speicherklasse muss das unterstützen.')}`, onSubmit: b => act('POST', '/volumes', b, `Volume ${b.name} angelegt`) });
 export const growVolume = v => form({ title: `${v.name} vergrößern`, submit: 'Vergrößern', body: field('Neue Größe in GB', 'size', { type: 'number', min: Math.ceil(v.size / GB) + 1, value: Math.ceil(v.size / GB) + 10 }, `Aktuell ${bytes(v.size)}. Verkleinern ist nicht möglich.`), onSubmit: b => act('POST', `/volumes/${v.ns}/${v.name}/expand`, b, 'Volume wird vergrößert') });
 
+export const addIscsi = () => form({ title: 'iSCSI-Laufwerk verbinden', submit: 'Verbinden',
+  body: h`<fieldset><legend>Wofür?</legend>${picks('use', [['vm', 'Festplatte für eine VM', 'Blockgerät'], ['app', 'Speicher für eine App', 'Mit Dateisystem']], 'vm')}</fieldset>
+    <div class="grid">${nameField('iscsi-1')}${spaces('vms')}${field('Größe in GB', 'size', { type: 'number', min: 1 }, 'Wie auf dem NAS angelegt')}</div>
+    <div class="grid">${field('Portal', 'portal', { placeholder: 'nas.example.com:3260', autocomplete: 'off' }, 'Adresse des NAS')}${field('Ziel (IQN)', 'iqn', { placeholder: 'iqn.2000-01.com.synology:nas.vm1', autocomplete: 'off' })}${field('LUN', 'lun', { type: 'number', min: 0, max: 255, value: 0 })}</div>
+    <details><summary>Anmeldung (CHAP) und Dateisystem</summary><div class="grid">${field('Benutzername', 'user', { autocomplete: 'off' })}${field('Passwort', 'password', { type: 'password', autocomplete: 'new-password' })}${field('Dateisystem für Apps', 'fsType', { options: [['ext4', 'ext4'], ['xfs', 'xfs']] })}</div></details>
+    <p class="note">Das NAS muss die Kennungen deiner Nodes zulassen. Nutze jede LUN nur an einer Stelle, sonst gehen Daten verloren. Ein leeres Laufwerk für eine App wird beim ersten Start formatiert.</p>`,
+  onSubmit: v => act('POST', '/storage', { ...v, kind: 'iscsi' }, `${v.name} verbunden`) });
+export const addNfs = () => form({ title: 'NFS-Freigabe verbinden', submit: 'Verbinden',
+  body: h`<div class="grid">${nameField('medien')}${spaces('apps')}${field('Größe in GB', 'size', { type: 'number', min: 1, value: 100 }, 'Nur zur Anzeige, das NAS begrenzt selbst')}</div>
+    <div class="grid">${field('Server', 'host', { placeholder: 'nas.example.com', autocomplete: 'off' })}${field('Freigegebener Pfad', 'path', { placeholder: '/volume1/medien', autocomplete: 'off' })}</div>
+    <p class="soft small">Für Apps, zum Beispiel Filme, Fotos oder Dokumente. Das NAS muss allen Nodes den Zugriff erlauben.</p>`,
+  onSubmit: v => act('POST', '/storage', { ...v, kind: 'nfs' }, `${v.name} verbunden`) });
+export const addVmDisk = v => {
+  const free = S().volumes.filter(x => x.ns === v.ns && !x.system && !x.temporary && !x.usedBy.length);
+  form({ title: `Festplatte für ${v.name}`, submit: 'Hinzufügen',
+    body: h`<fieldset><legend>Welche?</legend>${picks('how', [['new', 'Neue, leere Festplatte', 'Aus dem Cluster-Speicher'], ['old', 'Vorhandenes Volume', free.length ? 'Auch iSCSI-Laufwerke' : 'Keines frei']], 'new')}</fieldset>
+      <div data-for="new"><div class="grid">${field('Größe in GB', 'size', { type: 'number', min: 1, value: 50 })}${classes()}</div></div>
+      <div data-for="old">${free.length ? field('Volume', 'claim', { options: free.map(x => [x.name, `${x.name}, ${bytes(x.size)}`]) }) : h`<p class="soft">Im Bereich „${v.ns}“ ist kein Volume frei.</p>`}</div>
+      ${v.status !== 'Stopped' && h`<p class="note">Die VM läuft. Die Festplatte erscheint nach dem nächsten Neustart.</p>`}`,
+    onOpen(f) { const sync = () => f.querySelectorAll('[data-for]').forEach(e => { e.hidden = e.dataset.for !== f.elements.how.value; }); f.addEventListener('change', sync); sync(); },
+    onSubmit: b => act('POST', `/vms/${v.ns}/${v.name}/disks/add`, b.how === 'old' ? { claim: b.claim || '-' } : { size: b.size, storageClass: b.storageClass }, 'Festplatte hinzugefügt') });
+};
 export const newService = app => {
   const s = S(), targets = [...s.vms.map(v => ['vm', v]), ...s.apps.filter(a => !a.system).map(a => [a.kind, a])];
   form({
@@ -221,17 +243,32 @@ export const removeDisk = (node, d) => {
     onSubmit: b => act('POST', `/disks/${node.name}/${v.name}/remove`, b, gone ? 'Eintrag wird entfernt' : 'Entfernen gestartet'),
   });
 };
-export const backupTarget = t => form({
+// Wo man die Freigabe am Gerät einrichtet. [Name, Beispielpfad NFS, Schritte NFS, Schritte SMB]
+const NAS = {
+  synology: ['Synology', '/volume1/backup', 'Systemsteuerung, Dateidienste: NFS einschalten und NFS 4.1 wählen. Dann beim freigegebenen Ordner unter „NFS-Berechtigungen“ jede Node-Adresse mit Lesen/Schreiben eintragen.', 'Systemsteuerung: freigegebenen Ordner und einen eigenen Benutzer mit Lesen/Schreiben anlegen.'],
+  qnap: ['QNAP', '/backup', 'Systemsteuerung, Netzwerkdienste: NFS v4 einschalten. Dann beim Freigabeordner die NFS-Hostzugriffe für die Node-Adressen erlauben.', 'Freigabeordner und eigenen Benutzer anlegen und ihm Lesen/Schreiben geben.'],
+  truenas: ['TrueNAS', '/mnt/tank/backup', 'Dataset anlegen, unter „Shares“ eine NFS-Freigabe dafür erstellen, die Node-Netze erlauben und bei „Maproot User“ root wählen.', 'Dataset mit eigenem Benutzer anlegen und unter „Shares“ als SMB freigeben.'],
+  unraid: ['Unraid', '/mnt/user/backup', 'Share anlegen, in dessen NFS-Einstellungen „Export“ auf „Yes“ und „Private“ mit den Node-Adressen (rw) stellen.', 'Share anlegen, SMB-Export einschalten und einem eigenen Benutzer Schreibrecht geben.'],
+  other: ['Anderes Gerät', '/export/backup', 'Eine NFS-4-Freigabe anlegen und allen Node-Adressen Lesen und Schreiben erlauben.', 'Eine Freigabe und einen eigenen Benutzer mit Schreibrecht anlegen.'],
+};
+/** Werte der bisherigen Adresse, damit beim Ändern nicht alles neu getippt werden muss. */
+const known = u => {
+  const nfs = /^nfs:\/\/([^/]+?):(\/[^?]*)(?:\?nfsOptions=(.*))?$/.exec(u || ''), smb = /^cifs:\/\/([^/]+)\/(.*)$/.exec(u || ''), s3 = /^s3:\/\/([^@]+)@([^/]+)\/(.*?)\/?$/.exec(u || '');
+  return nfs ? { host: nfs[1], path: nfs[2], options: nfs[3] } : smb ? { host: smb[1], share: smb[2] } : s3 ? { bucket: s3[1], region: s3[2], folder: s3[3] } : {};
+};
+export const backupTarget = (t, old = known(t.url)) => form({
   title: t.url ? 'Backup-Ziel ändern' : 'Backup-Ziel einrichten', submit: 'Ziel speichern',
   body: h`<fieldset><legend>Wohin?</legend>${picks('kind', [['nfs', 'NAS über NFS', 'Synology, QNAP, TrueNAS'], ['smb', 'NAS über SMB', 'Windows-Freigabe'], ['s3', 'S3-Speicher', 'Online oder eigener Server'], ...(t.url ? [['none', 'Kein Ziel', 'Backups abschalten']] : [])], ['nfs', 'smb', 's3'].includes(t.kind) ? t.kind : 'nfs')}</fieldset>
-    <div data-for="nas"><div class="grid">${field('Server', 'host', { placeholder: 'nas.example.com', autocomplete: 'off' }, 'Name oder IP-Adresse')}<div data-for="nfs">${field('Freigegebener Pfad', 'path', { placeholder: '/volume1/backup', autocomplete: 'off' })}</div><div data-for="smb">${field('Freigabe', 'share', { placeholder: 'backup', autocomplete: 'off' })}</div></div></div>
+    <div data-for="nas"><div class="grid">${field('Gerät', 'nas', { options: Object.entries(NAS).map(([k, v]) => [k, v[0]]) })}${field('Server', 'host', { placeholder: 'nas.example.com', value: old.host, autocomplete: 'off' }, 'Name oder IP-Adresse')}<div data-for="nfs">${field('Freigegebener Pfad', 'path', { placeholder: '/volume1/backup', value: old.path, autocomplete: 'off' })}</div><div data-for="smb">${field('Freigabe', 'share', { placeholder: 'backup', value: old.share, autocomplete: 'off' })}</div></div><p class="note" data-nas></p>${S().nodes.length ? h`<p class="soft small">Adressen deiner Nodes: ${S().nodes.map(n => n.ip).join(', ')}</p>` : ''}</div>
+    <div data-for="nfs"><details><summary>Weitere Einstellungen</summary><div>${field('NFS-Optionen', 'options', { placeholder: 'nfsvers=4.1,soft,timeo=600', value: old.options, autocomplete: 'off' }, 'Normalerweise leer lassen')}</div></details></div>
     <p class="note" data-for="nfs">Das NAS muss NFS 4 anbieten und allen Nodes Schreibzugriff geben. Klappt das Schreiben nicht, schalte dort die Einschränkung für den Benutzer „root“ ab (no_root_squash).</p>
     <div data-for="smb"><div class="grid">${field('Benutzername', 'user', { autocomplete: 'off' })}${field('Passwort', 'password', { type: 'password', autocomplete: 'new-password' })}</div></div>
-    <div data-for="s3"><div class="stack2"><div class="grid">${field('Bucket', 'bucket', { autocomplete: 'off' }, 'Muss schon vorhanden sein')}${field('Region', 'region', { placeholder: 'eu-central-1', autocomplete: 'off' }, 'Bei eigenen Servern meist leer')}${field('Ordner', 'folder', { autocomplete: 'off' }, 'Optional')}</div>
+    <div data-for="s3"><div class="stack2"><div class="grid">${field('Bucket', 'bucket', { value: old.bucket, autocomplete: 'off' }, 'Muss schon vorhanden sein')}${field('Region', 'region', { placeholder: 'eu-central-1', value: old.region, autocomplete: 'off' }, 'Bei eigenen Servern meist leer')}${field('Ordner', 'folder', { value: old.folder, autocomplete: 'off' }, 'Optional')}</div>
       ${field('Adresse des Anbieters', 'endpoint', { type: 'url', placeholder: 'https://s3.example.com' }, 'Leer lassen für Amazon AWS')}<div class="grid">${field('Zugriffsschlüssel', 'key', { autocomplete: 'off' }, 'Access Key')}${field('Geheimer Schlüssel', 'secret', { type: 'password', autocomplete: 'new-password' }, 'Secret Key')}</div>
       <details><summary>Weitere Einstellungen</summary><div>${check('Bucket steht im Servernamen', 'hosted', false, 'Nur, wenn dein Anbieter das verlangt (virtual-hosted style).')}${field('Eigenes Zertifikat', 'cert', { rows: 3, class: 'code', spellcheck: 'false', placeholder: '-----BEGIN CERTIFICATE-----' }, 'Nur bei selbst erstelltem Zertifikat des Servers')}</div></details></div></div>
     <p class="soft small" data-for="any">Die Backups sind nicht zusätzlich verschlüsselt. Wer Zugriff auf das Ziel hat, kann die Daten lesen. Nimm deshalb einen eigenen Zugang nur für Backups.${t.url && ' Bereits vorhandene Backups am alten Ziel bleiben dort liegen.'}</p><p class="note" data-for="none">Es werden keine Backups mehr erstellt. Vorhandene bleiben am Ziel liegen und sind wieder da, sobald du es erneut einrichtest.</p>`,
-  onOpen(f) { const sync = () => { const k = f.elements.kind.value, vis = { nas: k === 'nfs' || k === 'smb', nfs: k === 'nfs', smb: k === 'smb', s3: k === 's3', none: k === 'none', any: k !== 'none' }; f.querySelectorAll('[data-for]').forEach(e => { e.hidden = !vis[e.dataset.for]; }); }; f.addEventListener('change', sync); sync(); },
+  onOpen(f) { const sync = () => { const k = f.elements.kind.value, vis = { nas: k === 'nfs' || k === 'smb', nfs: k === 'nfs', smb: k === 'smb', s3: k === 's3', none: k === 'none', any: k !== 'none' }; f.querySelectorAll('[data-for]').forEach(e => { e.hidden = !vis[e.dataset.for]; });
+    const nas = NAS[f.elements.nas.value]; f.elements.path.placeholder = nas[1]; f.querySelector('[data-nas]').textContent = nas[k === 'smb' ? 3 : 2]; }; f.addEventListener('change', sync); sync(); },
   onSubmit: v => act('POST', '/backup/target', { ...v, path: v.kind === 'smb' ? v.share : v.path }, v.kind === 'none' ? 'Ziel entfernt' : 'Ziel gespeichert, Verbindung wird geprüft'),
 });
 export const backupPlan = b => {

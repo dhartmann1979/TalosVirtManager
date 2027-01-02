@@ -125,7 +125,30 @@ const ns = v => { name(v); if (!S.namespaces.includes(v)) S.namespaces = [...S.n
 const fresh = (list, b) => { name(b.name); if (list.some(o => o.name === b.name && o.ns === b.ns)) fail(`„${b.name}“ gibt es in diesem Bereich schon.`); };
 place();
 
-const UPD = { current: '0.9.7', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const UPD = { current: '0.10.0', latest: null, installer: false, notes: null, auto: true, installing: '', error: '' };
+const EXT = [{ id: 'tvm-ext-apps-medien', kind: 'nfs', ns: 'apps', name: 'medien', size: 2000 * 2 ** 30, use: 'app', phase: 'Bound', source: 'nas.example.com:/volume1/medien', usedBy: [] }];
+function storageCall(method, p, b) {
+  if (p[1] === 'initiators') return { nodes: S.nodes.map((n, i) => ({ name: n.name, iqn: `iqn.2005-03.org.open-iscsi:${n.name}`, ready: i < 2 })) };
+  if (method === 'GET') return { items: EXT.map(x => ({ ...x, usedBy: S.volumes.find(v => v.ns === x.ns && v.name === x.name)?.usedBy || x.usedBy })) };
+  if (method === 'DELETE') { const i = EXT.findIndex(x => x.id === p[1]), x = EXT[i]; EXT.splice(i, 1); S.volumes = S.volumes.filter(v => !(v.ns === x.ns && v.name === x.name)); return {}; }
+  ns(b.ns); fresh(S.volumes, b);
+  if (b.kind === 'iscsi' && (!b.portal || !/^(iqn|eui|naa)\./.test(b.iqn || '') || !b.size)) fail('Portal, Ziel (IQN) und Größe angeben.');
+  if (b.kind === 'nfs' && (!b.host || !b.path)) fail('Server und Pfad angeben.');
+  const x = { id: `tvm-ext-${b.ns}-${b.name}`, kind: b.kind, ns: b.ns, name: b.name, size: b.size * 2 ** 30, use: b.use === 'vm' ? 'vm' : 'app', phase: 'Bound', source: b.kind === 'iscsi' ? `${b.portal}, ${b.iqn}, LUN ${b.lun || 0}` : `${b.host}:${b.path}`, usedBy: [] };
+  EXT.push(x); S.volumes.push({ ns: b.ns, name: b.name, system: false, phase: 'Bound', size: x.size, shared: true, expandable: false, usedBy: [], created: new Date().toISOString() }); return {};
+}
+function diskCall(method, p, b) {
+  const v = need(S.vms.find(x => x.ns === p[1] && x.name === p[2]), 'VM');
+  if (method === 'DELETE') { const d = need(v.disks.find(x => x.name === p[4]), 'Festplatte'), vol = S.volumes.find(x => x.ns === v.ns && x.name === d.claim); v.disks = v.disks.filter(x => x !== d); if (vol) vol.usedBy = []; }
+  else {
+    const claim = b.claim || `${v.name}-disk${v.disks.length + 1}`; let vol = S.volumes.find(x => x.ns === v.ns && x.name === claim);
+    if (b.claim && !vol) fail('Dieses Volume gibt es in diesem Bereich nicht.');
+    if (!vol) { vol = { ns: v.ns, name: claim, system: false, phase: 'Bound', size: b.size * 2 ** 30, shared: false, expandable: true, usedBy: [], created: new Date().toISOString() }; S.volumes.push(vol); }
+    vol.usedBy = [v.name]; v.disks.push({ name: claim, claim, size: vol.size });
+  }
+  if (v.status !== 'Stopped') v.restartRequired = true;
+  return {};
+}
 export async function handle(method, url, b) {
   await wait(120);
   const [path] = url.split('?'), p = path.slice(1).split('/');
@@ -145,6 +168,8 @@ export async function handle(method, url, b) {
   if (path === '/images') return [...Object.entries(SYSTEMS), ...Object.entries(ISOS)].map(([id, i]) => ({ id, label: i.label, user: i.user, min: i.min, rec: i.rec, iso: id in ISOS, windows: Boolean(i.windows), desktop: /^(ubuntu|debian)/.test(id) }));
   if (path === '/disks') return pools();
   if (p[0] === 'backup') return backupCall(method, p, b);
+  if (p[0] === 'storage') return storageCall(method, p, b);
+  if (p[0] === 'vms' && p[3] === 'disks') return diskCall(method, p, b);
   if (p[0] === 'disks') { if (S.jobs.some(j => j.node === p[1] && j.status === 'running')) fail('Auf diesem Node läuft bereits eine Aktion.'); diskJob(DISKS.nodes.find(n => n.name === p[1]), p, b); return {}; }
   if (p[0] === 'jobs' && method === 'GET') return { text: S.jobs.find(j => j.id === p[1])?.log || '' };
   if (p[0] === 'jobs') { S.jobs.find(j => j.id === p[1]).cancelled = true; return {}; }

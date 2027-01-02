@@ -8,6 +8,7 @@ import * as jobs from './jobs.js';
 import * as prepare from './prepare.js';
 import * as disks from './disks.js';
 import * as backup from './backup.js';
+import * as storage from './storage.js';
 import * as update from './update.js';
 import * as catalog from './catalog.js';
 import * as versions from './versions.js';
@@ -186,6 +187,14 @@ export const routes = {
   'POST /disks/:node/:name/remove': (p, b) => disks.remove(p.node, p.name, b),
   'POST /jobs/:id/cancel': p => jobs.cancel(p.id),
 
+  // Externer Speicher und Festplatten
+  'GET /storage': () => storage.overview(),
+  'GET /storage/initiators': () => storage.initiators(),
+  'POST /storage': (p, b) => storage.add(b),
+  'DELETE /storage/:id': p => storage.remove(p.id),
+  'POST /vms/:ns/:name/disks/add': async (p, b) => { protect(p.ns); await storage.attach(p.ns, p.name, b); return {}; },
+  'DELETE /vms/:ns/:name/disks/:disk': (p) => { protect(p.ns); return storage.detach(p.ns, p.name, p.disk); },
+
   // Backup
   'GET /backup': () => backup.overview(),
   'POST /backup/target': (p, b) => backup.setTarget(b),
@@ -205,7 +214,10 @@ export const routes = {
   'DELETE /volumes/:ns/:name': async p => {
     const v = (await state()).volumes.find(x => x.ns === p.ns && x.name === p.name);
     if (v?.usedBy.length) throw new KubeError(409, `Das Volume wird noch von ${v.usedBy.join(', ')} verwendet.`);
-    return del(url('volume', p.ns, p.name));
+    await del(url('volume', p.ns, p.name));
+    // Bliebe die Vorlage (DataVolume) stehen, legte CDI das Volume neu an.
+    await del(url('datavolume', p.ns, p.name)).catch(e => { if (e.status !== 404) throw e; });
+    return {};
   },
   'POST /services': async (p, b) => {
     const s = await state(), [type, target] = String(b.target || '').split('/');

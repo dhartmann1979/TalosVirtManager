@@ -26,7 +26,8 @@ export function target(b) {
   if (b.kind === 'nfs') {
     if (!HOST.test(b.host || '')) fail('Server: Name oder IP-Adresse angeben.');
     if (!/^\/[\w.\-/]*$/.test(b.path || '') || b.path.includes('..')) fail('Freigabe: Pfad angeben, zum Beispiel /volume1/backup. Leer- und Sonderzeichen sind nicht möglich.');
-    return { url: `nfs://${b.host}:${b.path}`, data: null };
+    const opt = String(b.options || '').trim(); if (opt && !/^[a-z0-9_]+(=[a-z0-9.]+)?(,[a-z0-9_]+(=[a-z0-9.]+)?)*$/i.test(opt)) fail('NFS-Optionen: zum Beispiel nfsvers=4.1,soft,timeo=600.');
+    return { url: `nfs://${b.host}:${b.path}${opt ? `?nfsOptions=${opt}` : ''}`, data: null };
   }
   if (b.kind === 'smb') {
     if (!HOST.test(b.host || '')) fail('Server: Name oder IP-Adresse angeben.');

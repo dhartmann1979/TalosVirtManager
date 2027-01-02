@@ -37,7 +37,8 @@ rules:
   - { apiGroups: [""], resources: [secrets], resourceNames: [talosvirtmanager-backup], verbs: [delete] }
   - { apiGroups: [snapshot.storage.k8s.io], resources: [volumesnapshots, volumesnapshotcontents], verbs: [create, delete] }
   - { apiGroups: [""], resources: [configmaps], resourceNames: [local-path-config], verbs: [get] }
-  - { apiGroups: [""], resources: [persistentvolumes], verbs: [list] }
+  # Externer Speicher (iSCSI, NFS): ein PersistentVolume je Anschluss.
+  - { apiGroups: [""], resources: [persistentvolumes], verbs: [list, create, delete] }
   - { apiGroups: [apps], resources: [deployments, statefulsets, daemonsets], verbs: [get, list, create, patch, delete] }
   - { apiGroups: [networking.k8s.io], resources: [ingresses], verbs: [get, list, create, patch, delete] }
   - { apiGroups: [networking.k8s.io], resources: [ingressclasses], verbs: [list] }
@@ -49,7 +50,7 @@ rules:
   - { apiGroups: [kubevirt.io], resources: [virtualmachineinstancemigrations], verbs: [list, create] }
   - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachines/start, virtualmachines/stop, virtualmachines/restart, virtualmachineinstances/pause, virtualmachineinstances/unpause, virtualmachineinstances/freeze, virtualmachineinstances/unfreeze], verbs: [update] }
   - { apiGroups: [subresources.kubevirt.io], resources: [virtualmachineinstances/vnc, virtualmachineinstances/vnc/screenshot, virtualmachineinstances/console], verbs: [get] }
-  - { apiGroups: [cdi.kubevirt.io], resources: [datavolumes], verbs: [get, list] }
+  - { apiGroups: [cdi.kubevirt.io], resources: [datavolumes], verbs: [get, list, patch, delete] }
   - { apiGroups: [snapshot.kubevirt.io], resources: [virtualmachinesnapshots, virtualmachinerestores], verbs: [get, list, create, delete] }
   - { apiGroups: [talos.dev], resources: [serviceaccounts], verbs: [list] }
 ---
@@ -97,7 +98,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: talosvirtmanager
-          image: ghcr.io/dhartmann1979/talosvirtmanager:0.9.7
+          image: ghcr.io/dhartmann1979/talosvirtmanager:0.10.0
           imagePullPolicy: IfNotPresent
           env:
             - { name: POD_NAME, valueFrom: { fieldRef: { fieldPath: metadata.name } } }

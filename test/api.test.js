@@ -194,6 +194,27 @@ test('Katalog-App mit Zusatzdienst und mehreren Ordnern', async () => {
   assert.equal((await state()).apps.find(x => x.name === 'akten').images.length, 2);
   await ok('DELETE', '/apps/deployment/apps/akten');
 });
+test('Externer Speicher und Festplatten einer VM', async () => {
+  await ok('POST', '/storage', { kind: 'iscsi', use: 'vm', name: 'lun1', ns: 'vms', size: 20, portal: 'nas.example.com', iqn: 'iqn.2000-01.com.example:lun1', lun: 0, user: 'u', password: 'nur-fuer-den-test' });
+  await ok('POST', '/storage', { kind: 'nfs', name: 'medien', ns: 'apps', size: 100, host: 'nas.example.com', path: '/volume1/medien' });
+  const list = (await ok('GET', '/storage')).items;
+  assert.deepEqual(list.map(x => [x.name, x.kind, x.use]).sort(), [['lun1', 'iscsi', 'vm'], ['medien', 'nfs', 'app']]);
+  await ok('POST', '/vms', { name: 'platten', ns: 'vms', source: 'image', image: 'debian13', cores: 2, memory: 4, disk: 20, password: 'x' });
+  const vm = () => kubectl(['-n', 'vms', 'get', 'virtualmachines', 'platten', '-o', 'yaml']);
+  await sleep(1600);
+  await ok('POST', '/vms/vms/platten/disks/add', { claim: 'lun1' }); await sleep(1600);
+  await ok('POST', '/vms/vms/platten/disks/add', { size: 5 });
+  assert.match(vm(), /claimName: lun1/); assert.match(vm(), /name: platten-disk2/);
+  await sleep(1600);
+  const id = list.find(x => x.name === 'lun1').id;
+  assert.equal((await call('DELETE', `/storage/${id}`)).status, 409, 'verwendet');
+  assert.equal((await call('DELETE', '/vms/vms/platten/disks/system')).status, 409);
+  await ok('DELETE', '/vms/vms/platten/disks/lun1'); await ok('DELETE', '/vms/vms/platten/disks/disk2');
+  assert.doesNotMatch(vm(), /lun1|disk2/);
+  await ok('DELETE', '/vms/vms/platten'); await sleep(1600);
+  for (const x of list) await ok('DELETE', `/storage/${x.id}`);
+  assert.equal((await ok('GET', '/storage')).items.length, 0);
+});
 test('Volumes', async () => {
   await ok('POST', '/volumes', { name: 'daten', ns: 'apps', size: 10, storageClass: 'schnell' });
   await state();

@@ -1,3 +1,4 @@
+import { external } from '../server/storage.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -275,4 +276,11 @@ test('Eigene Adresse per DHCP: nur mit kube-vip, mit eigener Klasse', () => {
   assert.equal(s.metadata.annotations['kube-vip.io/loadbalancerIPs'], '0.0.0.0'); assert.equal(s.spec.loadBalancerClass, 'kube-vip.io/kube-vip-class');
   assert.equal(m.service(f, sel).spec.loadBalancerClass, undefined);
   assert.equal(m.service({ ...f, type: 'NodePort', dhcp: true }, sel).spec.loadBalancerClass, undefined);
+});
+
+test('Externer Speicher: iSCSI für VMs als Blockgerät, unsinnige Angaben werden abgelehnt', () => {
+  const b = { kind: 'iscsi', use: 'vm', name: 'a', ns: 'vms', size: 10, portal: '192.0.2.10', iqn: 'iqn.2000-01.com.example:a' };
+  const o = external(b);
+  assert.equal(o.pvc.spec.volumeMode, 'Block'); assert.equal(o.pv.spec.iscsi.targetPortal, '192.0.2.10:3260'); assert.equal(o.pv.spec.persistentVolumeReclaimPolicy, 'Retain'); assert.equal(o.secret, undefined);
+  for (const bad of [{ iqn: 'x' }, { portal: 'a b' }, { ns: 'kube-system' }, { user: 'nur' }, { kind: 'nfs', host: 'h', path: '/../x' }]) assert.throws(() => external({ ...b, ...bad }));
 });

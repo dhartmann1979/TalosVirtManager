@@ -1,6 +1,6 @@
 # Handbuch TalosVirtManager
 
-Stand: Version 0.9.7. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
+Stand: Version 0.10.0. Die Bilder zeigen einen Beispielcluster mit erfundenen Namen und Werten.
 
 > **Vor dem Einsatz mit wichtigen Daten:** Probiere Umzug laufender VMs, Snapshots, Windows-VMs, Talos-Upgrades, das Ausbauen von Laufwerken sowie Backup und Wiederherstellung zuerst auf einem Testcluster aus. Auf einem kompletten Cluster sind diese Abläufe noch nicht erprobt.
 
@@ -89,7 +89,7 @@ kubectl -n talos-virt-manager get secret talosvirtmanager-admin -o jsonpath='{.d
 
 ![Seite Einstellungen mit der Liste aller Voraussetzungen](bilder/einrichtung.png)
 
-Die Seite hat drei Reiter: **Prüfen**, **Updates** und **Konto**. Unter *Prüfen* steht, ob dem Cluster etwas fehlt. **Bereit** heißt: nichts zu tun. **Fehlt** ist nötig, **Optional** schaltet Zusatzfunktionen frei. **Erneut prüfen** fragt auch den Internetzugang neu ab.
+Die Seite hat die Reiter **Prüfen**, **Backup**, **Speicher**, **Module**, **Updates** und **Konto**. Unter *Prüfen* steht, ob dem Cluster etwas fehlt. **Bereit** heißt: nichts zu tun. **Fehlt** ist nötig, **Optional** schaltet Zusatzfunktionen frei. **Erneut prüfen** fragt auch den Internetzugang neu ab.
 
 Was der Installer ergänzen kann, sammelt **Fehlendes installieren** oben auf der Seite mit dem passenden Befehl. Du führst ihn auf deinem Rechner aus. Mit `-s -- --check` am Ende prüft er nur und ändert nichts. Die Oberfläche installiert diese Teile nicht selbst, dafür bräuchte sie volle Administratorrechte.
 
@@ -213,6 +213,10 @@ Der **Papierkorb** am Ende einer Zeile löscht eine VM. Für mehrere kreuzt du s
 ### Katalog für Systeme und ISOs
 
 Unter **Neue VM** steht bei jedem System, wie viele Kerne, wie viel RAM und Festplatte es mindestens braucht. Beim Auswählen füllt sich die Größe mit einem Vorschlag, darunter lässt sich nichts anlegen. Installations-ISOs holt der Cluster in der jeweils neuesten Version vom Hersteller. Windows Server 2025, Windows Server 2022 und Windows 11 Enterprise sind **Testversionen** von Microsoft mit begrenzter Laufzeit, es gelten deren Lizenzbedingungen. Das farbige Kürzel neben einer VM zeigt ihr System. Die meisten Systeme und Apps erscheinen mit ihrem Logo, der Rest mit einem Kürzel. Rechte und Quellen stehen unter **Info & Rechtliches** unten rechts.
+
+### Festplatten einer VM
+
+In den Details einer VM fügst du mit **Festplatte hinzufügen** eine neue, leere Festplatte oder ein freies Volume an, auch ein iSCSI-Laufwerk. **Trennen** behält das Volume, die Systemfestplatte bleibt immer dran. Bei laufender VM gilt die Änderung nach dem Neustart.
 
 ## 7. Konsole
 
@@ -412,6 +416,15 @@ Ein Neustart ist nicht nötig. Der Node braucht mindestens Talos 1.10.
 | Einrichtung fehlgeschlagen | Eintrag entfernen und die Platte neu einbinden |
 | Gehört zu Ceph, ZFS, LVM oder RAID | Die App fasst sie nicht an. Verwalte sie mit dem jeweiligen Programm |
 
+### Externer Speicher (iSCSI und NFS)
+
+Unter **Einstellungen → Speicher** verbindest du Laufwerke und Ordner deines NAS.
+
+- **iSCSI:** Auf dem NAS Ziel und LUN anlegen und die dort angezeigten **Kennungen der Nodes** als Initiatoren erlauben. Dann Portal, IQN, LUN und Größe eintragen. „Für eine VM“ liefert ein Blockgerät, „Für eine App“ ein Laufwerk mit Dateisystem. Jeder Node braucht das Modul `iscsi-tools`.
+- **NFS:** Server und Pfad genügen. Gedacht für Apps, zum Beispiel für Medien oder Dokumente.
+
+**Trennen** entfernt nur den Anschluss, die Daten auf dem NAS bleiben. Externer Speicher ist nicht Teil der Backups, sichere ihn auf dem NAS.
+
 ## 11. Backup und Wiederherstellung
 
 ![Seite Backup mit nummerierten Bereichen](bilder/backup.png)
@@ -502,6 +515,10 @@ Willst du erst nachsehen, wähle **Als neues Volume**. Dann bleibt das bisherige
 Bewahre die Angaben zum Ziel deshalb **außerhalb des Clusters** auf, am besten in einem Passwortmanager.
 
 > Ein Backup zählt erst, wenn das Zurückspielen geklappt hat. Stelle ab und zu eine VM als Kopie wieder her und lösche sie danach.
+
+### Backup-Ziel einrichten
+
+Unter **Einstellungen → Backup** oder **Backup** wählst du NAS (NFS, SMB) oder S3. Nach Auswahl des Geräts (Synology, QNAP, TrueNAS, Unraid) steht im Formular, was dort einzuschalten ist, samt den Adressen deiner Nodes. Ist das Ziel nicht erreichbar, nennt die Oberfläche den wahrscheinlichen Grund.
 
 ## 12. Netzwerk
 
